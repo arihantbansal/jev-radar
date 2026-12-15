@@ -117,11 +117,11 @@ open web/index.html                             # offline Radar Replay visualize
 
 `web/index.html` works from `file://` with no server and no network. It loads the bundled traces from `web/traces.js` and the scene images by relative path.
 
-- Switch between the five recorded runs with the tabs or the keys 1–5.
-- Step through events with the arrow keys, or play them as an animation.
-- The stage shows quadtree subdivisions, a belief heatmap, the UCB1 table (Q versus exploration bonus), backtracking pulses, the lock window and the Box snap.
-- The insets show the counterfactual blackout before and after, with a presence-drop chart.
-- Live counters show calls, tokens, spend and elapsed time for each step.
+- It opens on the finished Original run. Switch scenes with the selector or the keys 1–5.
+- Scrub the timeline, step with the arrow keys, or press Replay search (Space) to watch the search play.
+- The stage dims everything outside the active region. Candidate boxes are pink, rejected ones are dashed, and Show answer draws the exact ground-truth box.
+- After verification, drag the before/after divider or press and hold it to cover the target and see how far the presence score falls.
+- Search details shows the UCB1-inspired table, Choice/Noul expansion scores and coordinates for each step.
 - Deep links work, for example `web/index.html#run=absent&step=-1`.
 
 ## Layout
