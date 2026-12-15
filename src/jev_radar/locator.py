@@ -16,7 +16,7 @@ from typing import Any, Callable
 import numpy as np
 from PIL import Image, ImageOps
 
-from .client import MAX_SIDE, USD_PER_INPUT_TOKEN, Assets, CallRecord, JevBackend
+from .client import MAX_SIDE, USD_PER_INPUT_TOKEN, Assets, CallRecord, JevBackend, fit_for_jev_with_box
 from .quadtree import Node, Rect, SearchTree
 
 SCORE_LEVELS = [
@@ -106,8 +106,31 @@ class Result:
     node: str | None = None
 
 
-def _expected(score: dict[str, Any]) -> float:
-    return float(score["score"]) / (len(SCORE_LEVELS) - 1)
+def _unpad_box(box: dict[str, float], content: tuple[float, float, float, float]) -> dict[str, float] | None:
+    u0, v0, u1, v1 = content
+    if (u0, v0, u1, v1) == (0.0, 0.0, 1.0, 1.0):
+        return box
+    uw, vh = u1 - u0, v1 - v0
+    if uw <= 0 or vh <= 0:
+        return None
+    left = min(1.0, max(0.0, (box["left"] - u0) / uw))
+    right = min(1.0, max(0.0, (box["right"] - u0) / uw))
+    top = min(1.0, max(0.0, (box["top"] - v0) / vh))
+    bottom = min(1.0, max(0.0, (box["bottom"] - v0) / vh))
+    if not (left < right and top < bottom):
+        return None
+    return {"left": left, "top": top, "right": right, "bottom": bottom}
+
+
+def _expected(score: dict[str, Any]) -> float | None:
+    try:
+        raw = float(score["score"])
+    except (TypeError, ValueError, KeyError):
+        return None
+    if not math.isfinite(raw):
+        return None
+    val = raw / (len(SCORE_LEVELS) - 1)
+    return val if 0.0 <= val <= 1.0 else None
 
 
 def _valid_prob(v: Any) -> float | None:
@@ -267,7 +290,8 @@ class Locator:
     def _present_match_box(self, crop: Image.Image, purpose: str, with_box: bool = True) -> dict[str, Any]:
         assets = Assets()
         state = self.target.state(assets)
-        state["crop"] = assets.add(crop, "crop")
+        fitted, content_box = fit_for_jev_with_box(crop.convert("RGB"))
+        state["crop"] = assets.add(fitted, "crop")
         noun, tol = self.target.noun(), self.target.tolerance()
         questions: dict[str, dict[str, Any]] = {
             "present": {"type": "noul", "instructions": f"Does `crop` contain {noun}? {tol}"},
@@ -281,14 +305,17 @@ class Locator:
             questions["loc"] = {"type": "box", "instructions": f"the single object in `crop` that is {noun}"}
         ans = self._ask(purpose, state, questions, assets)
         present = _valid_prob(ans["present"].get("noul"))
+        match_score = _expected(ans["match"])
         out: dict[str, Any] = {
             "present": present if present is not None else 0.0,
-            "match": round(max(0.0, min(1.0, _expected(ans["match"]))), 4),
-            "valid": present is not None,
+            "match": round(match_score, 4) if match_score is not None else 0.0,
+            "valid": present is not None and match_score is not None,
         }
         if with_box:
             loc = ans.get("loc") or {}
             bfrac = _valid_box_frac(loc.get("box"))
+            if bfrac is not None:
+                bfrac = _unpad_box(bfrac, content_box)
             bconf = _valid_prob(loc.get("confidence"))
             out["box_frac"] = bfrac or {"left": 0.0, "top": 0.0, "right": 1.0, "bottom": 1.0}
             out["box_confidence"] = bconf if bconf is not None else 0.0
@@ -427,13 +454,13 @@ class Locator:
             if back:
                 self._emit("backtrack", src=self.tree.last_evaluated, dst=node.id, pivot=pivot, q=round(node.q, 4))
             self.tree.last_evaluated = node.id
+            if self._locks >= cfg.max_locks:
+                result = Result(False, f"{cfg.max_locks} lock attempts rejected")
+                break
             if not self.tree.is_leaf(node):
                 _, reward = self.expand(node)
                 self.tree.backprop(path, reward)
                 continue
-            if self._locks >= cfg.max_locks:
-                result = Result(False, f"{cfg.max_locks} lock attempts rejected")
-                break
             self._locks += 1
             lk = self.lock(node)
             self._emit("lock", node=node.id, **{k: v for k, v in lk.items() if k != "box_frac"})

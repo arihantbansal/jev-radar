@@ -134,7 +134,7 @@ export function start(): void {
         ...e.children.map((c, i) => ({ on: c.belief === best, cells: [mono(c.id), fmt(e.choice[`t${i}`]), fmt(e.nouls[c.id]), fmt(c.belief)] })),
         { on: false, cells: ["None of these", fmt(e.choice.none), "–", "–"] },
       ]));
-      parts.push(h("div", { class: "caption" }, "Belief = √(Noul × Choice / max Choice) × (1 − P(none)). Region ", rectText(e.rect), "."));
+      parts.push(h("div", { class: "caption" }, "Belief = √(Noul × Choice / max Choice) × (1 − P(none)), then near-leaf explain-away discounts. Region ", rectText(e.rect), "."));
     } else if (e.type === "lock") {
       parts.push(kv([["Presence (Noul)", fmt(e.present)], ["Match (Score)", fmt(e.match)], ["Box confidence", fmt(e.box_confidence)], ["Kept", e.passed ? "Yes" : "No"], ["Window", rectText(e.window)], ["Box", rectText(e.box)]]));
     } else if (e.type === "verify") {
@@ -265,9 +265,9 @@ export function start(): void {
   addEventListener("pointercancel", release);
   let keyBase: number | null = null;
   splitInput.addEventListener("keydown", ev => {
-    if ((ev.key === " " || ev.key === "Enter") && !ev.repeat) {
+    if (ev.key === " " || ev.key === "Enter") {
       ev.preventDefault(); ev.stopPropagation();
-      keyBase = split; setSplit(0, true);
+      if (!ev.repeat) { keyBase = split; setSplit(0, true); }
     }
   });
   splitInput.addEventListener("keyup", ev => {
@@ -275,10 +275,20 @@ export function start(): void {
   });
 
   /* ---------- wiring ---------- */
-  $("scenes").addEventListener("change", ev => {
-    const key = (ev.target as HTMLInputElement).value;
+  function selectScene(key: string) {
     load(key);
     history.replaceState(null, "", `#run=${key}`);
+  }
+
+  $("scenes").addEventListener("change", ev => selectScene((ev.target as HTMLInputElement).value));
+  document.querySelectorAll<HTMLElement>("#runs tbody tr").forEach(tr => {
+    tr.addEventListener("click", ev => {
+      const k = tr.dataset.key;
+      if (!k || !byKey.has(k)) return;
+      ev.preventDefault();
+      selectScene(k);
+      document.querySelector(".toolbar")?.scrollIntoView({ behavior: reduced.matches ? "auto" : "smooth", block: "start" });
+    });
   });
   $("speed").addEventListener("change", ev => { speed = Number((ev.target as HTMLInputElement).value); schedule(); });
   timeline.addEventListener("input", () => { setPlaying(false); go(Number(timeline.value)); });
@@ -302,7 +312,7 @@ export function start(): void {
       if (ownsArrows) return;
       ev.preventDefault(); setPlaying(false); go(step + (ev.key === "ArrowRight" ? 1 : -1));
     } else if (/^[1-9]$/.test(ev.key) && scenes[Number(ev.key) - 1]) {
-      load(scenes[Number(ev.key) - 1].key);
+      selectScene(scenes[Number(ev.key) - 1].key);
     }
   });
 

@@ -23,8 +23,12 @@ class JevError(RuntimeError):
     pass
 
 
-def fit_for_jev(img: Image.Image) -> Image.Image:
-    """Scale (and if extreme-aspect, pad) an image into Jev's 280..1568 px per-side window."""
+def fit_for_jev_with_box(img: Image.Image) -> tuple[Image.Image, tuple[float, float, float, float]]:
+    """Scale (and if extreme-aspect, pad) an image into Jev's 280..1568 px per-side window.
+
+    Returns ``(fitted, (u0, v0, u1, v1))`` where the tuple is the normalized content box
+    inside ``fitted`` (``(0, 0, 1, 1)`` when no padding was needed).
+    """
     w, h = img.size
     if max(w, h) > MAX_SIDE:
         scale = MAX_SIDE / max(w, h)
@@ -38,10 +42,16 @@ def fit_for_jev(img: Image.Image) -> Image.Image:
             img = img.resize((w, h), Image.LANCZOS)
     if min(img.size) < MIN_SIDE:
         pw, ph = max(MIN_SIDE, img.width), max(MIN_SIDE, img.height)
+        ox, oy = (pw - img.width) // 2, (ph - img.height) // 2
         canvas = Image.new("RGB", (pw, ph), (0, 0, 0))
-        canvas.paste(img, ((pw - img.width) // 2, (ph - img.height) // 2))
-        img = canvas
-    return img
+        canvas.paste(img, (ox, oy))
+        return canvas, (ox / pw, oy / ph, (ox + img.width) / pw, (oy + img.height) / ph)
+    return img, (0.0, 0.0, 1.0, 1.0)
+
+
+def fit_for_jev(img: Image.Image) -> Image.Image:
+    """Scale (and if extreme-aspect, pad) an image into Jev's 280..1568 px per-side window."""
+    return fit_for_jev_with_box(img)[0]
 
 
 class Assets:

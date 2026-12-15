@@ -76,7 +76,7 @@ scene ──► root tile (whole image)
   | dashboard | 0.87 | 0.07 | +0.80 |
   | rocket | 0.98 | 0.07 | +0.91 |
 
-- **Near-leaf explain-away.** When a leaf lock is rejected, open **near-leaf tiles** (`max side ≤ 2 × leaf_side`) containing that rejected box have their belief halved, and tiles expanded later over rejected boxes start discounted (at most to 0.25×), reducing repeated re-locks of the same decoy without suppressing large root branches that might hold a real target elsewhere.
+- **Near-leaf explain-away.** When a leaf lock is rejected, open **near-leaf tiles** (`max side ≤ 2 × leaf_side`) containing the rejected box's center have their belief halved, and tiles expanded later over rejected box centers start discounted (at most to 0.25×), reducing repeated re-locks of the same decoy without suppressing large root branches that might hold a real target elsewhere.
 - **Polarity-invariant reference.** The reference is sent as a strip: the logo beside its inverted grayscale twin. The instructions say the copy may appear "in any color or tint, possibly as a thin outline", which covers the dark-on-pink logo versus the pink-outline-on-black target without hardcoding any color. In query mode the description replaces the reference.
 
 ### What "zero segmentation" does and does not mean
@@ -89,7 +89,7 @@ The locator never thresholds pixels, labels components or filters by color. Two 
 ## Honest limits
 
 - **Thresholds were tuned on probes of the challenge wall only.** The probes were the target crop versus two hexagon decoys. The dashboard and the text query were held out.
-- **The challenge-wall margin is thin.** On the wall, the target's lock Noul was 0.72 against a 0.70 gate. Decoy locks on the absent wall scored 0.38–0.68. A different Jev release could cross that line.
+- **The challenge-wall margin is thin.** On the wall, the target's lock Noul was 0.72 against a 0.70 gate. Decoy locks on the recorded absent wall scored **0.47–0.61**. A different Jev release could cross that line.
 - **Jev's Box runs slightly tall and low on these targets.** That shows on the wall (+5 px in y) and the dashboard, where IoU is 0.30 and the predicted center `y=483.2` sits 0.2 px below the ground-truth bottom edge `483` (passing the declared 1-target-size center-distance tolerance, though slightly outside the box). No offset is applied, because it would overfit.
 - **Abstaining costs more than finding.** The absent run expands 5 of 6 root branches, backtracks 11 times, and rejects 4 decoy locks across 18 calls ($0.0070) before stopping. That is the price of not hallucinating.
 - **One run per benchmark is recorded.** This is a demonstration, not a statistical evaluation.
