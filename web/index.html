@@ -1,0 +1,479 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jev Radar replay</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #0b0e17;
+  --surface-1: #121726;
+  --surface-2: #1a2033;
+  --border: #283049;
+  --text-primary: #e9ecf5;
+  --text-secondary: #9aa3bd;
+  --text-dim: #6b7390;
+  --seq: 51, 196, 255;          /* sequential hue (belief), used with alpha */
+  --accent: #33c4ff;
+  --backtrack: #c58cff;
+  --lock: #f2b300;
+  --good: #2fbf71;
+  --critical: #ef5a5a;
+  --grid: #222a40;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --bg: #f3f5fa; --surface-1: #ffffff; --surface-2: #eef1f7; --border: #d6dbe7;
+    --text-primary: #161a26; --text-secondary: #4d566e; --text-dim: #7a829a;
+    --seq: 0, 120, 200; --accent: #0078c8; --backtrack: #7a3fd1; --lock: #b07d00;
+    --good: #1c8a4f; --critical: #c93232; --grid: #e3e7f0;
+  }
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f3f5fa; --surface-1: #ffffff; --surface-2: #eef1f7; --border: #d6dbe7;
+  --text-primary: #161a26; --text-secondary: #4d566e; --text-dim: #7a829a;
+  --seq: 0, 120, 200; --accent: #0078c8; --backtrack: #7a3fd1; --lock: #b07d00;
+  --good: #1c8a4f; --critical: #c93232; --grid: #e3e7f0;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text-primary); font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+.mono, td.num, .metric b { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-variant-numeric: tabular-nums; }
+header { padding: 18px 20px 10px; display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: end; justify-content: space-between; }
+h1 { font-size: 20px; margin: 0; letter-spacing: .2px; }
+h1 span { color: var(--accent); }
+.sub { color: var(--text-secondary); margin-top: 2px; font-size: 13px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+.tab { background: var(--surface-1); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; cursor: pointer; font: inherit; font-size: 13px; }
+.tab[aria-selected="true"] { color: var(--text-primary); border-color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
+.tab .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 14px; padding: 0 20px 20px; }
+@media (max-width: 1100px) { main { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) { header, main { padding-left: 16px; padding-right: 16px; } }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 12px; padding: 12px; min-width: 0; }
+.card h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .8px; color: var(--text-dim); margin: 0 0 8px; font-weight: 600; }
+#stageWrap { position: relative; }
+canvas#stage { width: 100%; display: block; border-radius: 8px; background: #000; }
+#tip { position: absolute; pointer-events: none; background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 12px; display: none; white-space: nowrap; z-index: 2; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.btn { background: var(--surface-2); color: var(--text-primary); border: 1px solid var(--border); border-radius: 7px; padding: 5px 10px; cursor: pointer; font: inherit; font-size: 13px; min-width: 36px; }
+.btn:hover { border-color: var(--accent); }
+.controls label { color: var(--text-secondary); font-size: 13px; display: flex; gap: 6px; align-items: center; }
+#timeline { position: relative; height: 34px; margin-top: 10px; cursor: pointer; }
+#timeline .track { position: absolute; left: 0; right: 0; top: 15px; height: 4px; background: var(--grid); border-radius: 2px; }
+#timeline .fill { position: absolute; left: 0; top: 15px; height: 4px; background: var(--accent); border-radius: 2px; }
+#timeline .mk { position: absolute; top: 9px; width: 10px; height: 16px; margin-left: -5px; border-radius: 3px; border: 2px solid var(--surface-1); }
+#timeline .mk.cur { outline: 2px solid var(--text-primary); }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--text-secondary); margin-top: 6px; }
+.legend i { display: inline-block; width: 12px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+.side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+#eventTitle { font-weight: 600; font-size: 15px; }
+#eventBody { color: var(--text-secondary); font-size: 13px; margin-top: 4px; }
+.pill { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 10px; letter-spacing: .4px; margin-left: 6px; vertical-align: 1px; }
+.pill.good { background: color-mix(in srgb, var(--good) 22%, transparent); color: var(--good); }
+.pill.bad { background: color-mix(in srgb, var(--critical) 22%, transparent); color: var(--critical); }
+.pill.bt { background: color-mix(in srgb, var(--backtrack) 22%, transparent); color: var(--backtrack); }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+th { text-align: left; color: var(--text-dim); font-weight: 500; padding: 3px 4px; border-bottom: 1px solid var(--border); }
+td { padding: 3px 4px; border-bottom: 1px solid var(--grid); }
+td.num, th.num { text-align: right; }
+tr.best td { color: var(--text-primary); font-weight: 600; }
+.barcell { width: 38%; }
+.bar { height: 8px; border-radius: 0 4px 4px 0; background: rgb(var(--seq)); }
+.bar.bonus { background: rgba(var(--seq), .35); }
+.stack { display: flex; gap: 2px; }
+.metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.metric { background: var(--surface-2); border-radius: 8px; padding: 7px 8px; }
+.metric small { display: block; color: var(--text-dim); font-size: 11px; }
+.metric b { font-size: 15px; font-weight: 600; }
+.insets { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.insets figure { margin: 0; }
+.insets canvas { width: 100%; aspect-ratio: 1; background: #000; border-radius: 6px; display: block; }
+.insets figcaption { font-size: 11.5px; color: var(--text-secondary); margin-top: 3px; }
+.drop { display: grid; grid-template-columns: 92px 1fr 40px; gap: 4px 8px; align-items: center; font-size: 12.5px; }
+.drop .lbl { color: var(--text-secondary); }
+.drop .trk { height: 12px; background: var(--grid); border-radius: 0 4px 4px 0; position: relative; }
+.drop .val { height: 12px; border-radius: 0 4px 4px 0; }
+.drop .thr { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--text-primary); opacity: .6; }
+.empty { color: var(--text-dim); font-size: 13px; }
+#summary td, #summary th { white-space: nowrap; }
+.tablewrap { overflow-x: auto; }
+footer { color: var(--text-dim); font-size: 12px; padding: 0 20px 24px; }
+kbd { background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; padding: 0 4px; font-size: 11px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1><span>Jev Radar</span> · UCB-Box replay</h1>
+    <div class="sub">Recorded live Jev runs. Zero segmentation: every location judgment is a Jev Choice, Noul, Score or Box answer.</div>
+  </div>
+  <div class="tabs" id="tabs" role="tablist"></div>
+</header>
+<main>
+  <section class="card">
+    <div id="stageWrap"><canvas id="stage" aria-label="Search replay over the scene"></canvas><div id="tip"></div></div>
+    <div id="timeline" aria-label="Event timeline"><div class="track"></div><div class="fill" id="tfill"></div></div>
+    <div class="controls">
+      <button class="btn" id="first" title="First step">⏮</button>
+      <button class="btn" id="prev" title="Previous step (←)">◀</button>
+      <button class="btn" id="play" title="Play / pause (space)">▶</button>
+      <button class="btn" id="next" title="Next step (→)">▶|</button>
+      <button class="btn" id="last" title="Last step">⏭</button>
+      <label>speed <select id="speed" class="btn"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option><option value="4">4×</option></select></label>
+      <label><input type="checkbox" id="showGt" checked> ground truth</label>
+      <span class="mono" id="stepLbl" style="margin-left:auto;color:var(--text-secondary)"></span>
+    </div>
+    <div class="legend">
+      <span><i style="background:rgba(var(--seq),.6)"></i>open tile, stronger fill = higher belief</span>
+      <span><i style="border:2px solid var(--accent)"></i>selected by UCB</span>
+      <span><i style="background:var(--backtrack)"></i>backtrack</span>
+      <span><i style="border:2px dashed var(--lock)"></i>lock window</span>
+      <span><i style="background:var(--good)"></i>verified box</span>
+      <span><i style="border:2px solid var(--critical)"></i>rejected</span>
+      <span><i style="border:2px dashed var(--text-primary)"></i>ground truth (eval only)</span>
+    </div>
+  </section>
+  <aside class="side">
+    <section class="card">
+      <div id="eventTitle"></div>
+      <div id="eventBody"></div>
+    </section>
+    <section class="card">
+      <h2>Spend so far</h2>
+      <div class="metrics" id="metrics"></div>
+    </section>
+    <section class="card" id="detailCard">
+      <h2 id="detailTitle">Detail</h2>
+      <div id="detail"></div>
+    </section>
+    <section class="card">
+      <h2>Native-scale lock · counterfactual blackout</h2>
+      <div class="insets">
+        <figure><canvas id="insetLock" width="360" height="360"></canvas><figcaption id="capLock">Zoom on the Box answer</figcaption></figure>
+        <figure><canvas id="insetBlack" width="360" height="360"></canvas><figcaption id="capBlack">Same window, box blacked out</figcaption></figure>
+      </div>
+      <div id="dropChart" style="margin-top:10px"></div>
+    </section>
+  </aside>
+  <section class="card" style="grid-column: 1 / -1">
+    <h2>All recorded live runs</h2>
+    <div class="tablewrap"><table id="summary"></table></div>
+  </section>
+</main>
+<footer>Keys: <kbd>space</kbd> play/pause · <kbd>←</kbd>/<kbd>→</kbd> step · <kbd>1</kbd>–<kbd>5</kbd> switch run. Data: <span class="mono">data/traces/*.json</span>, bundled into <span class="mono">web/traces.js</span> by <span class="mono">uv run jev-radar bundle</span>.</footer>
+<script src="traces.js"></script>
+<script>
+"use strict";
+const TRACES = window.JEV_TRACES || {};
+const ORDER = ["wall", "absent", "relocated", "dashboard", "dashboard-query"].filter(k => TRACES[k]).concat(Object.keys(TRACES).filter(k => !["wall", "absent", "relocated", "dashboard", "dashboard-query"].includes(k)));
+const $ = id => document.getElementById(id);
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const fmt = (v, d = 2) => v == null ? "–" : Number(v).toFixed(d);
+const EV_COLOR = { start: "--text-dim", select: "--accent", backtrack: "--backtrack", expand: "--accent", lock: "--lock", verify: "--lock", explain_away: "--text-dim", result: "--good" };
+const STEP_MS = { start: 700, select: 650, backtrack: 1300, expand: 1100, lock: 1400, verify: 1800, explain_away: 700, result: 1800 };
+
+let cur = null, step = 0, playing = false, stepStart = performance.now(), img = null, timer = null;
+
+function imgSrc(t) { return "../" + t.image.path; }
+
+// Rebuild the search state as of event `upto`.
+function stateAt(t, upto) {
+  const nodes = {};
+  const [W, H] = [t.image.width, t.image.height];
+  nodes.n0 = { id: "n0", rect: [0, 0, W, H], belief: 1, status: "open", depth: 0 };
+  let selected = null, lastLock = null, lastVerify = null, lastExpand = null, lastSelect = null, result = null, lastBacktrack = null;
+  for (let i = 0; i <= upto; i++) {
+    const e = t.events[i];
+    if (e.type === "select") { selected = e.node; lastSelect = e; }
+    if (e.type === "backtrack") lastBacktrack = { ...e, i };
+    if (e.type === "expand") {
+      nodes[e.node].status = "expanded";
+      for (const c of e.children) nodes[c.id] = { id: c.id, rect: c.rect, belief: c.belief, status: "open", depth: c.depth, noul: e.nouls[c.id] };
+      lastExpand = e;
+    }
+    if (e.type === "lock") { lastLock = e; lastVerify = null; if (!e.passed) nodes[e.node].status = "rejected"; }
+    if (e.type === "verify") { lastVerify = e; nodes[e.node].status = e.passed ? "locked" : "rejected"; }
+    if (e.type === "explain_away") for (const id of e.discounted) if (nodes[id]) nodes[id].belief *= t.events[0].config.explain_away ?? 0.5;
+    if (e.type === "result") result = e;
+  }
+  return { nodes, selected, lastLock, lastVerify, lastExpand, lastSelect, result, lastBacktrack };
+}
+
+function deepestAt(st, x, y) {
+  let best = null;
+  for (const n of Object.values(st.nodes)) {
+    const [x0, y0, x1, y1] = n.rect;
+    if (x >= x0 && x < x1 && y >= y0 && y < y1 && (!best || n.depth > best.depth || (n.depth === best.depth && n.belief > best.belief))) best = n;
+  }
+  return best;
+}
+
+function rr(ctx, x, y, w, h) { ctx.beginPath(); ctx.rect(x, y, w, h); }
+
+function draw() {
+  const t = cur; if (!t || !img || !img.complete) return;
+  const cv = $("stage"), ctx = cv.getContext("2d");
+  const W = t.image.width, H = t.image.height;
+  const cssW = cv.clientWidth, dpr = window.devicePixelRatio || 1;
+  cv.style.height = (cssW * H / W) + "px";
+  if (cv.width !== Math.round(cssW * dpr)) { cv.width = Math.round(cssW * dpr); cv.height = Math.round(cssW * H / W * dpr); }
+  const s = cv.width / W;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(img, 0, 0, cv.width, cv.height);
+  ctx.setTransform(s, 0, 0, s, 0, 0);
+  const st = stateAt(t, step), ev = t.events[step];
+  const now = performance.now(), age = (now - stepStart) / (STEP_MS[ev.type] / speed());
+  const seq = css("--seq"), lw = 1 / s;
+
+  // dim the scene so overlays read, then lift high-belief open tiles
+  ctx.fillStyle = "rgba(0,0,0,0.45)"; ctx.fillRect(0, 0, W, H);
+  const open = Object.values(st.nodes).filter(n => n.status === "open").sort((a, b) => a.depth - b.depth);
+  for (const n of open) {
+    const [x0, y0, x1, y1] = n.rect;
+    ctx.fillStyle = `rgba(${seq},${0.08 + 0.42 * n.belief})`;
+    ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+  }
+  for (const n of Object.values(st.nodes)) {
+    const [x0, y0, x1, y1] = n.rect;
+    if (n.status === "expanded") { ctx.strokeStyle = "rgba(255,255,255,0.18)"; ctx.lineWidth = 1.5 * lw; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0); }
+    if (n.status === "open") { ctx.strokeStyle = `rgba(${seq},0.55)`; ctx.lineWidth = 1.5 * lw; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0); }
+    if (n.status === "rejected") {
+      ctx.strokeStyle = css("--critical"); ctx.lineWidth = 2.5 * lw; ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.moveTo(x1, y0); ctx.lineTo(x0, y1); ctx.globalAlpha = .35; ctx.stroke(); ctx.globalAlpha = 1;
+    }
+  }
+  // newly expanded children: grow in
+  if (ev.type === "expand") {
+    const k = Math.min(1, age * 2);
+    for (const c of ev.children) {
+      const [x0, y0, x1, y1] = c.rect, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+      const w = (x1 - x0) * (0.6 + 0.4 * k), h = (y1 - y0) * (0.6 + 0.4 * k);
+      ctx.strokeStyle = `rgba(255,255,255,${0.9 * (1 - k) + 0.2})`; ctx.lineWidth = 2 * lw; ctx.strokeRect(cx - w / 2, cy - h / 2, w, h);
+    }
+  }
+  // selected node
+  if (st.selected && st.nodes[st.selected]) {
+    const [x0, y0, x1, y1] = st.nodes[st.selected].rect;
+    ctx.strokeStyle = css("--accent"); ctx.lineWidth = 3 * lw; ctx.setLineDash([]); ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+  }
+  // backtrack pulse: rings radiating from the abandoned branch to the new one
+  if (st.lastBacktrack && step - st.lastBacktrack.i <= 1) {
+    const b = st.lastBacktrack, src = st.nodes[b.src], dst = st.nodes[b.dst];
+    const k = (age % 1);
+    for (const [n, phase] of [[src, 0], [dst, 0.5]]) {
+      if (!n) continue;
+      const [x0, y0, x1, y1] = n.rect, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+      const r = Math.max(x1 - x0, y1 - y0) * (0.2 + 0.6 * ((k + phase) % 1));
+      ctx.strokeStyle = css("--backtrack"); ctx.globalAlpha = 1 - ((k + phase) % 1); ctx.lineWidth = 4 * lw;
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.stroke(); ctx.globalAlpha = 1;
+    }
+    if (src && dst) {
+      const a = [(src.rect[0] + src.rect[2]) / 2, (src.rect[1] + src.rect[3]) / 2], c = [(dst.rect[0] + dst.rect[2]) / 2, (dst.rect[1] + dst.rect[3]) / 2];
+      ctx.strokeStyle = css("--backtrack"); ctx.lineWidth = 3 * lw; ctx.setLineDash([10 * lw, 8 * lw]);
+      ctx.beginPath(); ctx.moveTo(...a); ctx.lineTo(...c); ctx.stroke(); ctx.setLineDash([]);
+    }
+  }
+  // lock window and Box snap
+  const L = st.lastLock;
+  if (L && (ev.type === "lock" || ev.type === "verify" || ev.type === "explain_away" || ev.type === "result")) {
+    const w = L.window; ctx.strokeStyle = css("--lock"); ctx.lineWidth = 2.5 * lw; ctx.setLineDash([8 * lw, 6 * lw]);
+    ctx.strokeRect(w[0], w[1], w[2] - w[0], w[3] - w[1]); ctx.setLineDash([]);
+    const k = ev.type === "lock" ? Math.min(1, age * 1.4) : 1, e = 1 - Math.pow(1 - k, 3);
+    const b = L.box.map((v, i) => w[i] + (v - w[i]) * e);
+    ctx.strokeStyle = L.passed ? css("--lock") : css("--critical"); ctx.lineWidth = 3 * lw; ctx.strokeRect(b[0], b[1], b[2] - b[0], b[3] - b[1]);
+  }
+  const V = st.lastVerify;
+  if (V && (ev.type === "verify" || ev.type === "result")) {
+    const rw = V.recrop.window; ctx.strokeStyle = "rgba(255,255,255,.6)"; ctx.lineWidth = 1.5 * lw; ctx.setLineDash([4 * lw, 4 * lw]);
+    ctx.strokeRect(rw[0], rw[1], rw[2] - rw[0], rw[3] - rw[1]); ctx.setLineDash([]);
+  }
+  if (st.result && st.result.found) {
+    const b = st.result.box, k = ev.type === "result" ? Math.min(1, age * 1.5) : 1, pad = 40 * (1 - k);
+    ctx.strokeStyle = css("--good"); ctx.lineWidth = 4 * lw;
+    ctx.strokeRect(b[0] - pad, b[1] - pad, b[2] - b[0] + 2 * pad, b[3] - b[1] + 2 * pad);
+    const [cx, cy] = st.result.center;
+    ctx.beginPath(); ctx.moveTo(cx - 60, cy); ctx.lineTo(b[0] - 6, cy); ctx.moveTo(b[2] + 6, cy); ctx.lineTo(cx + 60, cy);
+    ctx.moveTo(cx, cy - 60); ctx.lineTo(cx, b[1] - 6); ctx.moveTo(cx, b[3] + 6); ctx.lineTo(cx, cy + 60); ctx.lineWidth = 2 * lw; ctx.stroke();
+  }
+  const gt = t.eval.gt_box;
+  if ($("showGt").checked && gt) {
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = 1.5 * lw; ctx.setLineDash([4 * lw, 3 * lw]);
+    ctx.strokeRect(gt[0] - 3, gt[1] - 3, gt[2] - gt[0] + 6, gt[3] - gt[1] + 6); ctx.setLineDash([]);
+  }
+  drawInsets(st);
+}
+
+function drawInset(cv, win, box, mask, fill) {
+  const ctx = cv.getContext("2d");
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = "#000"; ctx.fillRect(0, 0, cv.width, cv.height);
+  if (!win) { ctx.fillStyle = css("--text-dim"); ctx.font = "24px system-ui"; ctx.textAlign = "center"; ctx.fillText("no lock yet", cv.width / 2, cv.height / 2); return; }
+  const w = win[2] - win[0], h = win[3] - win[1], s = Math.min(cv.width / w, cv.height / h);
+  const ox = (cv.width - w * s) / 2, oy = (cv.height - h * s) / 2;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, win[0], win[1], w, h, ox, oy, w * s, h * s);
+  const X = x => ox + (x - win[0]) * s, Y = y => oy + (y - win[1]) * s;
+  if (mask) {
+    ctx.fillStyle = `rgb(${fill.join(",")})`; ctx.fillRect(X(mask[0]), Y(mask[1]), (mask[2] - mask[0]) * s, (mask[3] - mask[1]) * s);
+    ctx.strokeStyle = css("--critical"); ctx.setLineDash([5, 4]); ctx.lineWidth = 2; ctx.strokeRect(X(mask[0]), Y(mask[1]), (mask[2] - mask[0]) * s, (mask[3] - mask[1]) * s); ctx.setLineDash([]);
+  }
+  if (box) { ctx.strokeStyle = css("--good"); ctx.lineWidth = 2.5; ctx.strokeRect(X(box[0]), Y(box[1]), (box[2] - box[0]) * s, (box[3] - box[1]) * s); }
+}
+
+function insetWindow(box) {
+  // Same tight frame for both insets: ~5 target sizes around the predicted box, inside the image.
+  const W = cur.image.width, H = cur.image.height;
+  const side = Math.min(Math.max(120, 5 * Math.max(box[2] - box[0], box[3] - box[1])), W, H);
+  const cx = (box[0] + box[2]) / 2, cy = (box[1] + box[3]) / 2;
+  const x0 = Math.min(Math.max(0, cx - side / 2), W - side), y0 = Math.min(Math.max(0, cy - side / 2), H - side);
+  return [x0, y0, x0 + side, y0 + side];
+}
+
+function drawInsets(st) {
+  const L = st.lastLock, V = st.lastVerify, win = L ? insetWindow(L.box) : null;
+  drawInset($("insetLock"), win, L && (V ? V.box : L.box));
+  drawInset($("insetBlack"), V && win, null, V && V.blackout.mask, V && V.blackout.fill);
+  $("capLock").textContent = L ? `${L.node}: Box ${V ? "fused with re-crop" : `conf ${fmt(L.box_confidence)}`}` : "Zoom on the Box answer";
+  $("capBlack").textContent = V ? `Box blacked out with local background` : "Same window, box blacked out";
+  const thr = cur.events[0].config;
+  const rows = [];
+  if (L) rows.push(["lock Noul", L.present, "--lock", thr.tau_present], ["lock Score", L.match, "--lock", thr.tau_match]);
+  if (V) rows.push(["re-crop Noul", V.recrop.present, "--accent", thr.tau_recrop], ["blackout Noul", V.blackout.present, "--critical", null], ["blackout Score", V.blackout.match, "--critical", null]);
+  $("dropChart").innerHTML = rows.length ? `<div class="drop">${rows.map(([l, v, c, th]) =>
+    `<span class="lbl">${l}</span><div class="trk"><div class="val" style="width:${v * 100}%;background:var(${c})"></div>${th != null ? `<div class="thr" style="left:${th * 100}%" title="gate ${th}"></div>` : ""}</div><span class="mono">${fmt(v)}</span>`).join("")}</div>
+    ${V ? `<div style="font-size:12.5px;margin-top:6px;color:var(--text-secondary)">Presence drop after blackout <b class="mono" style="color:var(--text-primary)">${V.present_drop >= 0 ? "+" : ""}${fmt(V.present_drop)}</b> (gate ≥ ${thr.tau_drop}) · re-crop center Δ <b class="mono" style="color:var(--text-primary)">${fmt(V.center_dist)}×</b> target size. Tick = pass gate.</div>` : ""}`
+    : `<div class="empty">The lock fires once the quadtree reaches a leaf tile.</div>`;
+}
+
+function describe(t, e, st) {
+  const n = id => `<span class="mono">${id}</span>`;
+  switch (e.type) {
+    case "start": return ["Search starts", `${e.image[0]}×${e.image[1]} scene · target ${e.mode === "query" ? `query “${e.query}”` : "reference image (original + inverted grayscale strip)"} · budget ${e.config.max_calls} calls · UCB c = ${e.config.c}.`];
+    case "select": return [`UCB selects ${n(e.node)}`, `Descending ${e.path.map(n).join(" › ")}. At each level the child with the highest Q + exploration bonus wins.`];
+    case "backtrack": return [`Backtrack <span class="pill bt">↩</span>`, `Evidence under ${n(e.src)} disappointed, so UCB leaves that branch and jumps to ${n(e.dst)} through ${n(e.pivot)} (Q ${fmt(e.q)}).`];
+    case "expand": { const ch = e.children.slice().sort((a, b) => b.belief - a.belief)[0]; return [`Expand ${n(e.node)} into ${e.children.length} overlapping tiles`, `One request: a Choice across the tiles (plus “none” = ${fmt(e.choice.none)}) and a companion Noul per tile. Best: ${n(ch.id)} at belief ${fmt(ch.belief)}.`]; }
+    case "lock": return [`Native-scale lock on ${n(e.node)} <span class="pill ${e.passed ? "good" : "bad"}">${e.passed ? "PASS" : "REJECT"}</span>`, `Leaf upscaled ×3. Noul ${fmt(e.present)}, Score ${fmt(e.match)}, Box confidence ${fmt(e.box_confidence)}.`];
+    case "verify": return [`Verification <span class="pill ${e.passed ? "good" : "bad"}">${e.passed ? "VERIFIED" : "REJECT"}</span>`, `Two concurrent requests: a re-centered re-crop (Noul ${fmt(e.recrop.present)}) and a counterfactual blackout (Noul ${fmt(e.blackout.present)}, drop ${e.present_drop >= 0 ? "+" : ""}${fmt(e.present_drop)}).`];
+    case "explain_away": return [`Explain-away`, e.discounted.length ? `The rejected candidate also sits in ${e.discounted.length} open tile(s); their beliefs are halved so the search does not re-lock it.` : `Rejected candidate recorded; tiles created later that hold it start discounted.`];
+    case "result": return e.found ? [`FOUND <span class="pill good">LOCKED</span>`, `Center (${fmt(e.center[0], 1)}, ${fmt(e.center[1], 1)}), confidence ${fmt(e.confidence)}.${t.eval.pixel_error != null ? ` Pixel error ${fmt(t.eval.pixel_error, 1)} px, IoU ${fmt(t.eval.iou, 3)}.` : ""}`] : [`ABSTAIN <span class="pill ${t.eval.correct ? "good" : "bad"}">TARGET NOT FOUND</span>`, `${e.reason}. ${t.eval.expected === "abstain" ? "Correct: the target was removed from this scene." : ""}`];
+  }
+  return [e.type, ""];
+}
+
+function renderSide() {
+  const t = cur, e = t.events[step], st = stateAt(t, step);
+  const [title, body] = describe(t, e, st);
+  $("eventTitle").innerHTML = title; $("eventBody").innerHTML = body;
+  $("stepLbl").textContent = `step ${step + 1}/${t.events.length} · ${(e.t_ms / 1000).toFixed(2)} s`;
+  const cost = e.input_tokens * 0.042 / 1e6;
+  const m = t.metrics, done = e.type === "result";
+  $("metrics").innerHTML = [
+    ["Jev calls", `${e.calls}${done ? "" : `/${t.events[0].config.max_calls}`}`],
+    ["input tokens", (e.input_tokens / 1000).toFixed(1) + "k"],
+    ["spend", "$" + (done ? m.cost_usd : cost).toFixed(5)],
+    ["elapsed", (e.t_ms / 1000).toFixed(2) + " s"],
+    ["locks", String(t.events.slice(0, step + 1).filter(x => x.type === "lock").length)],
+    ["backtracks", String(t.events.slice(0, step + 1).filter(x => x.type === "backtrack").length)],
+  ].map(([k, v]) => `<div class="metric"><small>${k}</small><b>${v}</b></div>`).join("");
+
+  // detail: UCB table for the latest select, or the expansion table
+  const showExpand = e.type === "expand" ? e : null;
+  if (showExpand) {
+    $("detailTitle").textContent = `Expansion of ${e.node}: Choice + Noul → belief`;
+    const best = Math.max(...e.children.map(c => c.belief));
+    $("detail").innerHTML = `<table><tr><th>tile</th><th class="num">Choice</th><th class="num">Noul</th><th class="num">belief</th><th class="barcell"></th></tr>${e.children.map((c, i) =>
+      `<tr class="${c.belief === best ? "best" : ""}"><td class="mono">${c.id}</td><td class="num">${fmt(e.choice["t" + i])}</td><td class="num">${fmt(e.nouls[c.id])}</td><td class="num">${fmt(c.belief)}</td><td class="barcell"><div class="bar" style="width:${c.belief * 100}%"></div></td></tr>`).join("")}</table>
+      <div style="font-size:12px;color:var(--text-dim);margin-top:6px">belief = √(Noul × Choice/max Choice) × (1 − P(none)), then explain-away discounts.</div>`;
+  } else if (st.lastSelect && st.lastSelect.ucb.length) {
+    const s = st.lastSelect, rows = s.ucb[s.ucb.length - 1].slice().sort((a, b) => b.ucb - a.ucb), mx = Math.max(...rows.map(r => r.ucb), 1e-9);
+    $("detailTitle").textContent = `UCB1 at ${s.path[s.path.length - 2] || "root"} (Q + c·√(ln N / (n+1)))`;
+    $("detail").innerHTML = `<table><tr><th>child</th><th class="num">Q</th><th class="num">bonus</th><th class="num">UCB</th><th class="barcell"></th></tr>${rows.map(r =>
+      `<tr class="${r.node === s.node ? "best" : ""}"><td class="mono">${r.node}</td><td class="num">${fmt(r.q)}</td><td class="num">${fmt(r.bonus)}</td><td class="num">${fmt(r.ucb)}</td><td class="barcell"><div class="stack"><div class="bar" style="width:${r.q / mx * 100}%"></div><div class="bar bonus" style="width:${r.bonus / mx * 100}%"></div></div></td></tr>`).join("")}</table>
+      <div style="font-size:12px;color:var(--text-dim);margin-top:6px">Solid = exploit (Q), faded = explore (bonus).</div>`;
+  } else {
+    $("detailTitle").textContent = "Detail"; $("detail").innerHTML = `<div class="empty">UCB scores appear once the root is expanded.</div>`;
+  }
+  // timeline
+  const tl = $("timeline"); tl.querySelectorAll(".mk").forEach(x => x.remove());
+  t.events.forEach((ev, i) => {
+    const d = document.createElement("div"); d.className = "mk" + (i === step ? " cur" : "");
+    d.style.left = (t.events.length > 1 ? i / (t.events.length - 1) * 100 : 0) + "%"; d.style.background = css(EV_COLOR[ev.type]);
+    d.title = `${i + 1}. ${ev.type}${ev.node ? " " + ev.node : ""}`; d.onclick = x => { x.stopPropagation(); go(i); };
+    tl.appendChild(d);
+  });
+  $("tfill").style.width = (t.events.length > 1 ? step / (t.events.length - 1) * 100 : 0) + "%";
+}
+
+function renderSummary() {
+  const rows = ORDER.map(k => TRACES[k]);
+  $("summary").innerHTML = `<tr><th>run</th><th>target</th><th>result</th><th class="num">calls</th><th class="num">wall s</th><th class="num">input tokens</th><th class="num">cost $</th><th class="num">pixel err</th><th class="num">IoU</th><th>correct</th></tr>` +
+    rows.map(t => `<tr><td>${t.title}</td><td>${t.target.mode === "query" ? `“${t.target.query}”` : "reference logo"}</td><td>${t.result.found ? `found (${fmt(t.result.center[0], 0)}, ${fmt(t.result.center[1], 0)})` : "abstained"}</td><td class="num">${t.metrics.calls}</td><td class="num">${fmt(t.metrics.wall_ms / 1000)}</td><td class="num">${t.metrics.input_tokens.toLocaleString()}</td><td class="num">${t.metrics.cost_usd.toFixed(5)}</td><td class="num">${t.eval.pixel_error != null ? fmt(t.eval.pixel_error, 1) : "–"}</td><td class="num">${t.eval.iou != null ? fmt(t.eval.iou, 3) : "–"}</td><td><span class="pill ${t.eval.correct ? "good" : "bad"}">${t.eval.correct ? "✓ yes" : "✗ no"}</span></td></tr>`).join("");
+}
+
+function speed() { return Number($("speed").value); }
+function go(i) { step = Math.max(0, Math.min(cur.events.length - 1, i)); stepStart = performance.now(); renderSide(); draw(); }
+function schedule() {
+  clearTimeout(timer);
+  if (!playing) return;
+  timer = setTimeout(() => { if (step >= cur.events.length - 1) { setPlaying(false); return; } go(step + 1); schedule(); }, STEP_MS[cur.events[step].type] / speed());
+}
+function setPlaying(p) { playing = p; $("play").textContent = p ? "❚❚" : "▶"; if (p && step >= cur.events.length - 1) go(0); schedule(); }
+
+function load(key, atStep = null) {
+  cur = TRACES[key]; setPlaying(false);
+  document.querySelectorAll(".tab").forEach(b => b.setAttribute("aria-selected", b.dataset.key === key));
+  img = new Image();
+  img.onload = () => { if (atStep == null) { go(0); setPlaying(true); } else go(atStep < 0 ? cur.events.length + atStep : atStep); };
+  img.src = imgSrc(cur);
+  try { localStorage.setItem("jevRadarRun", key); } catch (_) {}
+}
+
+function init() {
+  if (!ORDER.length) { document.querySelector("main").innerHTML = `<div class="card empty">No traces bundled. Run <span class="mono">uv run jev-radar bundle</span>.</div>`; return; }
+  $("tabs").innerHTML = ORDER.map((k, i) => { const t = TRACES[k]; return `<button class="tab" role="tab" data-key="${k}" title="key ${i + 1}"><span class="dot" style="background:${t.eval.correct ? "var(--good)" : "var(--critical)"}"></span>${t.title}</button>`; }).join("");
+  document.querySelectorAll(".tab").forEach(b => b.onclick = () => load(b.dataset.key));
+  $("prev").onclick = () => { setPlaying(false); go(step - 1); };
+  $("next").onclick = () => { setPlaying(false); go(step + 1); };
+  $("first").onclick = () => { setPlaying(false); go(0); };
+  $("last").onclick = () => { setPlaying(false); go(cur.events.length - 1); };
+  $("play").onclick = () => setPlaying(!playing);
+  $("speed").onchange = schedule;
+  $("showGt").onchange = draw;
+  $("timeline").onclick = ev => { const r = ev.currentTarget.getBoundingClientRect(); setPlaying(false); go(Math.round((ev.clientX - r.left) / r.width * (cur.events.length - 1))); };
+  document.addEventListener("keydown", ev => {
+    if (ev.target.tagName === "SELECT" || ev.target.tagName === "INPUT") return;
+    if (ev.key === " ") { ev.preventDefault(); setPlaying(!playing); }
+    else if (ev.key === "ArrowRight") { setPlaying(false); go(step + 1); }
+    else if (ev.key === "ArrowLeft") { setPlaying(false); go(step - 1); }
+    else if (/^[1-9]$/.test(ev.key) && ORDER[Number(ev.key) - 1]) load(ORDER[Number(ev.key) - 1]);
+  });
+  const cv = $("stage"), tip = $("tip");
+  cv.addEventListener("mousemove", ev => {
+    if (!cur) return;
+    const r = cv.getBoundingClientRect(), x = (ev.clientX - r.left) / r.width * cur.image.width, y = (ev.clientY - r.top) / r.height * cur.image.height;
+    const n = deepestAt(stateAt(cur, step), x, y);
+    if (!n) { tip.style.display = "none"; return; }
+    tip.innerHTML = `<b class="mono">${n.id}</b> · ${n.status}<br>pixel (${Math.round(x)}, ${Math.round(y)}) · tile ${n.rect[2] - n.rect[0]}×${n.rect[3] - n.rect[1]}<br>belief ${fmt(n.belief)}${n.noul != null ? ` · Noul ${fmt(n.noul)}` : ""}`;
+    tip.style.display = "block";
+    const wrap = $("stageWrap").getBoundingClientRect();
+    let left = ev.clientX - wrap.left + 14, top = ev.clientY - wrap.top + 14;
+    if (left + tip.offsetWidth > wrap.width) left = ev.clientX - wrap.left - tip.offsetWidth - 14;
+    tip.style.left = left + "px"; tip.style.top = top + "px";
+  });
+  cv.addEventListener("mouseleave", () => tip.style.display = "none");
+  window.addEventListener("resize", draw);
+  (function loop() { if (cur) draw(); requestAnimationFrame(loop); })();
+  renderSummary();
+  // Deep link: #run=absent&step=12 (negative steps count from the end).
+  const h = new URLSearchParams(location.hash.slice(1));
+  let first = ORDER[0];
+  try { const saved = localStorage.getItem("jevRadarRun"); if (saved && TRACES[saved]) first = saved; } catch (_) {}
+  if (TRACES[h.get("run")]) first = h.get("run");
+  load(first, h.has("step") ? Number(h.get("step")) : null);
+}
+init();
+</script>
+</body>
+</html>
