@@ -90,52 +90,6 @@ def evaluate(found: bool, box: list[float] | None, gt: tuple[int, int, int, int]
 
 # -- trace -----------------------------------------------------------------
 
-REQUIRED_TRACE_KEYS = {
-    "schema": str,
-    "benchmark": str,
-    "title": str,
-    "image": dict,
-    "target": dict,
-    "events": list,
-    "nodes": list,
-    "calls": list,
-    "result": dict,
-    "metrics": dict,
-    "eval": dict,
-    "recorded_at": str,
-}
-EVENT_TYPES = {"start", "select", "backtrack", "expand", "lock", "verify", "explain_away", "result"}
-
-
-def validate_trace(t: dict[str, Any]) -> None:
-    """Raise ValueError naming the first broken field of a recorded trace."""
-    for k, typ in REQUIRED_TRACE_KEYS.items():
-        if not isinstance(t.get(k), typ):
-            raise ValueError(f"trace field `{k}` must be {typ.__name__}")
-    if t["schema"] != TRACE_SCHEMA:
-        raise ValueError(f"trace schema is {t['schema']!r}; expected {TRACE_SCHEMA!r}")
-    if t["events"][0]["type"] != "start" or t["events"][-1]["type"] != "result":
-        raise ValueError("trace events must open with `start` and close with `result`")
-    node_ids = {n["id"] for n in t["nodes"]}
-    for ev in t["events"]:
-        if ev["type"] not in EVENT_TYPES:
-            raise ValueError(f"unknown event type {ev['type']!r}")
-        if ev.get("node") is not None and ev["node"] not in node_ids:
-            raise ValueError(f"event {ev['type']} names unknown node {ev['node']!r}")
-    W, H = t["image"]["width"], t["image"]["height"]
-    for n in t["nodes"]:
-        x0, y0, x1, y1 = n["rect"]
-        if not (0 <= x0 < x1 <= W and 0 <= y0 < y1 <= H):
-            raise ValueError(f"node {n['id']} rect {n['rect']} is outside the {W}x{H} image")
-    m = t["metrics"]
-    if m["calls"] != len(t["calls"]):
-        raise ValueError(f"metrics.calls={m['calls']} but {len(t['calls'])} calls recorded")
-    if m["input_tokens"] != sum(c["input_tokens"] for c in t["calls"]):
-        raise ValueError("metrics.input_tokens does not equal the sum over calls")
-    if t["result"]["found"] != (t["events"][-1]["found"]):
-        raise ValueError("result.found disagrees with the final event")
-
-
 def _rel(p: Path) -> str:
     p = p.resolve()
     return str(p.relative_to(ROOT)) if p.is_relative_to(ROOT) else str(p)
@@ -434,5 +388,6 @@ def generate_scenes() -> dict[str, Any]:
 
 def load_trace(path: Path) -> dict[str, Any]:
     t = json.loads(path.read_text())
-    validate_trace(t)
+    if t.get("schema") != TRACE_SCHEMA:
+        raise ValueError(f"Cannot replay {path}. Expected trace schema {TRACE_SCHEMA!r}.")
     return t

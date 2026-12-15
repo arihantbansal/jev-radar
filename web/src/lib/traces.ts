@@ -31,7 +31,7 @@ const SCENES: [key: string, label: string][] = [
 
 function imageUrl(path: string): string {
   const url = images[ROOT + path];
-  if (!url) throw new Error(`Trace image ${path} is missing; run \`uv run jev-radar scenes\` or scripts/fetch_assets.py.`);
+  if (!url) throw new Error(`Trace image ${path} is missing; run \`uv run jev-radar scenes\` or restore the missing asset from Git.`);
   return url;
 }
 

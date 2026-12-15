@@ -59,7 +59,7 @@ scene ──► root tile (whole image)
      ABSTAIN when no open leaf has Q ≥ 0.15, 4 locks fail, or 18 calls are spent
 ```
 
-- **Overlapping quadtree** (`quadtree.py`). Each node splits into a grid that keeps children near-square: `3×2` for wide tiles, `2×3` for tall tiles, `2×2` otherwise. Neighbors share 30% of a child's size. Any target smaller than that shared band lies wholly inside at least one child, so a target on a seam is never cut in half. The challenge logo sits on a root seam, and the tests check this property.
+- **Overlapping quadtree** (`quadtree.py`). Each node splits into a grid that keeps children near-square: `3×2` for wide tiles, `2×3` for tall tiles, `2×2` otherwise. Neighbors share 30% of a child's size. Any target smaller than that shared band lies wholly inside at least one child, so a target on a seam is never cut in half. The tests check that targets fit across seam intersections.
 - **UCB1-inspired bandit over space** (`quadtree.py`). Every node keeps a prior belief, a visit count and a reward sum. Q starts at the belief, which counts as one pseudo-observation. Open leaves below `q_floor` (`0.15`) are pruned during selection so a low-belief branch with a high exploration bonus cannot trigger premature abstention while higher-belief branches remain. When zooming in disappoints, the low reward pulls Q down along the path and UCB jumps to the best remaining sibling (`backtrack`).
 - **All four primitives** (`locator.py`):
   - **Choice** picks the clearest complete occurrence across overlapping tiles (explicitly allowing duplicates and `none`).
@@ -98,7 +98,7 @@ The locator never thresholds pixels, labels components or filters by color. Two 
 
 ```bash
 uv sync
-uv run pytest                                   # offline: geometry, UCB, backtracking, abstention, traces
+uv run pytest -q                                # offline search, verification and recorded traces
 uv run jev-radar scenes                         # regenerate data/scenes (deterministic)
 
 export TYPESAFE_API_KEY=...                     # read from the environment only
@@ -113,7 +113,7 @@ pnpm dev                                        # Radar Replay at http://localho
 pnpm build && pnpm preview                      # type-check, build web/dist, serve it
 ```
 
-`scripts/fetch_assets.py` restores `assets/challenge.jpg` and `assets/typesafe_logo.png` from a local copy and checks their SHA-256 hashes.
+Both challenge assets are tracked in Git. To recover a missing file, run `git restore assets/challenge.jpg` or `git restore assets/typesafe_logo.png`.
 
 ## Radar Replay visualizer
 
@@ -133,7 +133,7 @@ src/jev_radar/
   client.py      HTTP client for POST /v1/systemone, image assets, per-call token and latency records
   quadtree.py    overlapping split geometry, UCB1 selection, backprop, backtrack detection
   locator.py     Choice/Noul expansion, native-scale Box lock, re-crop + blackout verification, search loop
-  benchmarks.py  ground truth, scene generators, evaluator, trace schema and validator
+  benchmarks.py  ground truth, scene generators, evaluator, trace writer and replay loader
   cli.py         locate | bench | replay | scenes, with streaming rich output
 tests/           mocked-Jev tests: geometry, seam coverage, UCB, backtracking, explain-away, abstention, traces
 data/scenes/     generated benchmark scenes and their ground truth (scenes.json)

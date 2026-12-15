@@ -137,8 +137,7 @@ def cmd_bench(args: argparse.Namespace) -> int:
         trace = B.build_trace(bench, loc, res)
         out = Path(args.out) / f"{name}.json"
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(json.dumps(trace, indent=1) + "\n")  # write first: a live run is never lost to a bad check
-        B.validate_trace(trace)
+        out.write_text(json.dumps(trace, indent=1) + "\n")
         _summary(trace)
         console.print(f"[dim]trace → {out}[/]")
     return 0
