@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import math
 import random
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -142,8 +142,6 @@ def _rel(p: Path) -> str:
 
 
 def build_trace(bench: Benchmark, locator: Any, result: Any) -> dict[str, Any]:
-    from dataclasses import asdict
-
     W, H = locator.image.size
     calls = [c.to_json() for c in locator.calls]
     model = calls[0]["model"] if calls else None
@@ -234,7 +232,7 @@ def _logo_mask(size: tuple[int, int]) -> Image.Image:
     return m.resize(size, Image.LANCZOS)
 
 
-def _icon(d: ImageDraw.ImageDraw, kind: str, cx: float, cy: float, s: float, col: tuple, rng: random.Random) -> None:
+def _icon(d: ImageDraw.ImageDraw, kind: str, cx: float, cy: float, s: float, col: tuple) -> None:
     r = s / 2
     if kind == "circle":
         d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=col)
@@ -328,7 +326,7 @@ def make_dashboard(seed: int = 7) -> tuple[Image.Image, dict[str, list[int]], in
 
     def icon(kind: str, cx: float, cy: float, s: float, col: tuple) -> None:
         nonlocal icons
-        _icon(d, kind, cx, cy, s, col, rng)
+        _icon(d, kind, cx, cy, s, col)
         icons += 1
 
     # header

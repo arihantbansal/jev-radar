@@ -9,8 +9,8 @@ from __future__ import annotations
 import math
 import time
 from concurrent.futures import ThreadPoolExecutor
-from threading import Lock
 from dataclasses import asdict, dataclass, field
+from threading import Lock
 from typing import Any, Callable
 
 import numpy as np
@@ -304,8 +304,8 @@ class Locator:
         r["window"] = window.as_list()
         r["box"] = [round(v, 1) for v in _box_px(r["box_frac"], window)]
         r["passed"] = (
-            bool(r.get("valid", True))
-            and bool(r.get("box_valid", False))
+            r["valid"]
+            and r["box_valid"]
             and r["present"] + 1e-9 >= cfg.tau_present
             and r["match"] + 1e-9 >= cfg.tau_match
         )
@@ -342,11 +342,12 @@ class Locator:
         match_drop = lk["match"] - bo["match"]
         wl, wr = lk["box_confidence"], re["box_confidence"]
         wsum = wl + wr
-        boxes_ok = bool(lk.get("box_valid", True)) and bool(re.get("box_valid", False)) and wsum > 0.0
         passed = (
-            boxes_ok
-            and bool(re.get("valid", True))
-            and bool(bo.get("valid", True))
+            lk["box_valid"]
+            and re["box_valid"]
+            and wsum > 0.0
+            and re["valid"]
+            and bo["valid"]
             and re["present"] + 1e-9 >= cfg.tau_recrop
             and dist <= cfg.center_tol + 1e-9
             and drop + 1e-9 >= cfg.tau_drop
@@ -378,7 +379,7 @@ class Locator:
         hits = sum(self._holds(rect, b) for b in self._rejected)
         return max(0.25, self.config.explain_away ** hits) if hits else 1.0
 
-    def _reject(self, node: Node, path: list[Node], box: list[float], box_valid: bool = True) -> None:
+    def _reject(self, node: Node, path: list[Node], box: list[float], box_valid: bool) -> None:
         node.status = "rejected"
         self.tree.backprop(path, 0.0)
         hit = []
@@ -386,7 +387,7 @@ class Locator:
             self._rejected.append(box)
             for n in self.tree.nodes.values():
                 if n.status == "open" and self._can_explain_away(n.rect) and self._holds(n.rect, box):
-                    n.belief = max(n.belief * self.config.explain_away, n.belief * 0.25)
+                    n.belief *= max(self.config.explain_away, 0.25)
                     hit.append(n.id)
         self._emit("explain_away", node=node.id, box=box, discounted=hit)
 
@@ -437,7 +438,7 @@ class Locator:
             lk = self.lock(node)
             self._emit("lock", node=node.id, **{k: v for k, v in lk.items() if k != "box_frac"})
             if not lk["passed"]:
-                self._reject(node, path, lk["box"], box_valid=bool(lk.get("box_valid", False)))
+                self._reject(node, path, lk["box"], box_valid=lk["box_valid"])
                 continue
             if len(self.calls) + 2 > cfg.max_calls:
                 result = Result(False, "call budget exhausted before verification")
@@ -456,7 +457,7 @@ class Locator:
                 center = [round(v, 2) for v in _center(vf["box"])]
                 result = Result(True, "locked and verified", vf["box"], center, round(conf, 4), node.id)
             else:
-                self._reject(node, path, lk["box"], box_valid=bool(lk.get("box_valid", False)))
+                self._reject(node, path, lk["box"], box_valid=lk["box_valid"])
         self._wall_ms = (time.perf_counter() - self._t0) * 1000
         self._emit("result", **asdict(result))
         return result

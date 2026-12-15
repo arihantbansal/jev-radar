@@ -7,8 +7,7 @@ import io
 import os
 import time
 import uuid
-from dataclasses import dataclass, field
-from threading import Lock
+from dataclasses import dataclass
 from typing import Any, Protocol
 
 import httpx
@@ -102,9 +101,6 @@ class JevClient:
     timeout_s: float = 90.0
     max_retries: int = 3
     max_retry_wait_s: float = 10.0
-    calls: list[CallRecord] = field(default_factory=list)
-    http_attempts: int = 0
-    _lock: Lock = field(default_factory=Lock, repr=False)
 
     def __post_init__(self) -> None:
         key = os.environ.get("TYPESAFE_API_KEY")
@@ -124,8 +120,6 @@ class JevClient:
         deadline = time.perf_counter() + self.timeout_s
         for attempt in range(self.max_retries + 1):
             t0 = time.perf_counter()
-            with self._lock:
-                self.http_attempts += 1
             resp = self._http.post(API_URL, json=body)
             latency = (time.perf_counter() - t0) * 1000
             if resp.status_code in (429, 500, 502, 503, 504, 529) and attempt < self.max_retries:
@@ -144,7 +138,7 @@ class JevClient:
                 raise JevError(f"Jev returned HTTP {resp.status_code}: {resp.text[:400]}")
             data = resp.json()
             usage = data.get("usage", {})
-            rec = CallRecord(
+            return CallRecord(
                 purpose=purpose,
                 latency_ms=latency,
                 input_tokens=int(usage.get("input_tokens", 0)),
@@ -153,7 +147,4 @@ class JevClient:
                 questions=questions,
                 answers=data["answers"],
             )
-            with self._lock:
-                self.calls.append(rec)
-            return rec
         raise JevError("unreachable")
