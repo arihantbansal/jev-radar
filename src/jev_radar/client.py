@@ -1,0 +1,139 @@
+"""Thin HTTP client for TypeSafe System One (Jev) with image assets and call accounting."""
+
+from __future__ import annotations
+
+import base64
+import io
+import os
+import time
+import uuid
+from dataclasses import dataclass, field
+from threading import Lock
+from typing import Any, Protocol
+
+import httpx
+from PIL import Image
+
+API_URL = "https://api.typesafe.ai/v1/systemone"
+MODEL = "jev-latest"
+USD_PER_INPUT_TOKEN = 0.042 / 1_000_000  # Jev 1.14: $0.042 per Mtok input, output free
+MIN_SIDE, MAX_SIDE = 280, 1568
+
+
+class JevError(RuntimeError):
+    pass
+
+
+def fit_for_jev(img: Image.Image) -> Image.Image:
+    """Scale an image into Jev's 280..1568 px per-side window, preserving aspect."""
+    w, h = img.size
+    scale = 1.0
+    if max(w, h) > MAX_SIDE:
+        scale = MAX_SIDE / max(w, h)
+    if min(w, h) * scale < MIN_SIDE:
+        scale = MIN_SIDE / min(w, h)
+    if max(w, h) * scale > MAX_SIDE:
+        raise JevError(f"image {w}x{h} cannot fit Jev's {MIN_SIDE}-{MAX_SIDE}px limits; pad it first")
+    if scale != 1.0:
+        img = img.resize((max(MIN_SIDE, round(w * scale)), max(MIN_SIDE, round(h * scale))), Image.LANCZOS)
+    return img
+
+
+class Assets:
+    """Collects images for one request and hands out unique reference strings."""
+
+    def __init__(self) -> None:
+        self.entries: dict[str, dict[str, str]] = {}
+
+    def add(self, img: Image.Image, name: str = "img") -> str:
+        img = fit_for_jev(img.convert("RGB"))
+        buf = io.BytesIO()
+        img.save(buf, "PNG", compress_level=1)
+        ref = f"{name}-{uuid.uuid4().hex[:12]}"
+        self.entries[ref] = {
+            "type": "image",
+            "format": "png",
+            "data_base64": base64.b64encode(buf.getvalue()).decode("ascii"),
+        }
+        return ref
+
+
+@dataclass
+class CallRecord:
+    purpose: str
+    latency_ms: float
+    input_tokens: int
+    output_tokens: int
+    model: str
+    questions: dict[str, dict[str, Any]]
+    answers: dict[str, Any]
+
+    @property
+    def cost_usd(self) -> float:
+        return self.input_tokens * USD_PER_INPUT_TOKEN
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            "purpose": self.purpose,
+            "latency_ms": round(self.latency_ms, 1),
+            "input_tokens": self.input_tokens,
+            "output_tokens": self.output_tokens,
+            "cost_usd": round(self.cost_usd, 8),
+            "model": self.model,
+            "questions": {k: {"type": q["type"]} for k, q in self.questions.items()},
+            "answers": self.answers,
+        }
+
+
+class JevBackend(Protocol):
+    def ask(self, purpose: str, state: Any, questions: dict[str, dict[str, Any]], assets: Assets) -> CallRecord: ...
+
+
+@dataclass
+class JevClient:
+    """Real backend. Reads the key from TYPESAFE_API_KEY only."""
+
+    timeout_s: float = 90.0
+    max_retries: int = 3
+    calls: list[CallRecord] = field(default_factory=list)
+    _lock: Lock = field(default_factory=Lock, repr=False)
+
+    def __post_init__(self) -> None:
+        key = os.environ.get("TYPESAFE_API_KEY")
+        if not key:
+            raise JevError("TYPESAFE_API_KEY is not set; export it before running live")
+        self._http = httpx.Client(
+            timeout=self.timeout_s,
+            headers={
+                "Authorization": f"Bearer {key}",
+                "TypeSafe-Danger-Zone-Images": "true",
+                "Content-Type": "application/json",
+            },
+        )
+
+    def ask(self, purpose: str, state: Any, questions: dict[str, dict[str, Any]], assets: Assets) -> CallRecord:
+        body = {"model": MODEL, "state": state, "questions": questions, "assets": assets.entries}
+        for attempt in range(self.max_retries + 1):
+            t0 = time.perf_counter()
+            resp = self._http.post(API_URL, json=body)
+            latency = (time.perf_counter() - t0) * 1000
+            if resp.status_code in (429, 500, 502, 503, 504) and attempt < self.max_retries:
+                time.sleep(float(resp.headers.get("retry-after", 2 ** attempt)))
+                continue
+            if resp.status_code != 200:
+                raise JevError(f"Jev returned HTTP {resp.status_code}: {resp.text[:400]}")
+            data = resp.json()
+            usage = data.get("usage", {})
+            rec = CallRecord(
+                purpose=purpose,
+                latency_ms=latency,
+                input_tokens=int(usage.get("input_tokens", 0)),
+                output_tokens=int(usage.get("output_tokens", 0)),
+                model=data.get("model", MODEL),
+                questions=questions,
+                answers=data["answers"],
+            )
+            with self._lock:
+                self.calls.append(rec)
+            return rec
+        raise JevError("unreachable")
