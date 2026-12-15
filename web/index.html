@@ -50,10 +50,10 @@ h1 { margin: 0; font-size: 26px; line-height: 32px; font-weight: 600; letter-spa
   background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
 }
 .seg-ind {
-  position: absolute; top: 2px; bottom: 2px; left: 0; width: 0;
+  position: absolute; top: 0; left: 0; width: 0; height: 30px;
   background: var(--raised); border-radius: 6px;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
-  transition: transform 240ms var(--ease), width 240ms var(--ease);
+  transition: transform 240ms var(--ease), width 240ms var(--ease), height 240ms var(--ease);
 }
 .seg button {
   position: relative; z-index: 1; height: 30px; padding: 0 12px; border: 0; border-radius: 6px;
@@ -204,6 +204,9 @@ tr.on td.pick { color: var(--accent); }
   .page { padding: 0 16px 48px; }
   .hd { height: auto; padding: 24px 0 8px; }
   .toolbar { height: auto; flex-wrap: wrap; gap: 8px 16px; padding: 6px 0 0; }
+  .seg-scroll { width: 100%; overflow: visible; }
+  #scenes { display: flex; flex-wrap: wrap; height: auto; width: 100%; }
+  #scenes button { flex: 1 1 auto; text-align: center; padding: 0 10px; }
   .speed { margin-left: 0; }
   .stepno { display: none; }
   .runs { margin-top: 40px; }
@@ -644,7 +647,8 @@ function placeIndicator(seg, animate) {
   if (!sel || !ind) return;
   if (!animate) ind.style.transition = "none";
   ind.style.width = sel.offsetWidth + "px";
-  ind.style.transform = `translateX(${sel.offsetLeft}px)`;
+  ind.style.height = sel.offsetHeight + "px";
+  ind.style.transform = `translate(${sel.offsetLeft}px, ${sel.offsetTop}px)`;
   if (!animate) { void ind.offsetWidth; ind.style.transition = ""; }
 }
 
