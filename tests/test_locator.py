@@ -3,8 +3,9 @@ import math
 from PIL import Image
 
 from jev_radar.benchmarks import Benchmark, build_trace, validate_trace
+from jev_radar.client import CallRecord, fit_for_jev
 from jev_radar.locator import Config, Locator, Target
-from jev_radar.quadtree import Rect
+from jev_radar.quadtree import Rect, SearchTree
 
 from .fakejev import FakeJev, scene
 
@@ -51,15 +52,54 @@ def test_abstains_on_empty_scene_without_exhausting_budget():
 
 
 def test_counterfactual_blackout_must_drop_presence():
-    # A target the fake still "sees" after blackout (two adjacent copies) fails verification.
+    # Force blackout presence to remain unchanged (0.85 -> 0.85) and assert verification rejects it.
+    class StubbornBlackoutJev(FakeJev):
+        def ask(self, purpose, state, questions, assets):
+            rec = super().ask(purpose, state, questions, assets)
+            if purpose.startswith("blackout:"):
+                rec.answers["present"]["noul"] = 0.85
+            return rec
+
     img = scene(target=(1180, 600, 1202, 630))
-    img.paste((0, 255, 0), (1250, 600, 1262, 630))
-    loc, res = run(img, max_locks=2)
+    loc = Locator(StubbornBlackoutJev(), img, Target.from_reference(REF), Config(max_locks=2))
+    res = loc.run()
     verifies = [e for e in loc.events if e["type"] == "verify"]
     assert verifies, "expected at least one verification"
-    for v in verifies:
-        if v["blackout"]["present"] >= v["recrop"]["present"]:
-            assert not v["passed"]
+    assert all(not v["passed"] for v in verifies)
+    assert not res.found
+
+
+def test_pruning_below_floor_never_abstains_while_higher_q_branch_remains():
+    # Root expands into two leaves: one below q_floor (0.10) with high exploration bonus
+    # and one above q_floor (0.50). Selection must skip the below-floor leaf instead of abstaining.
+    tree = SearchTree(Rect(0, 0, 500, 500), c=2.0, leaf_side=300, q_floor=0.15)
+    kids = tree.expand(tree.root, [0.10, 0.50, 0.05, 0.05])
+    tree.root.visits = 20
+    kids[1].visits = 10
+    kids[1].reward_sum = 5.0  # Q ≈ 0.50, lower exploration bonus than unvisited kids[0]
+    sel = tree.select()
+    assert sel is not None
+    path, _ = sel
+    assert path[-1].id == kids[1].id
+
+
+def test_invalid_or_zero_confidence_box_fails_closed():
+    class BadBoxJev(FakeJev):
+        def ask(self, purpose, state, questions, assets):
+            rec = super().ask(purpose, state, questions, assets)
+            if purpose.startswith("lock:"):
+                rec.answers["loc"] = {"type": "box", "box": {"left": 0.0, "top": 0.0, "right": 0.0, "bottom": 0.0}, "confidence": 0.0}
+            return rec
+
+    loc = Locator(BadBoxJev(), scene(target=(1180, 600, 1202, 630)), Target.from_reference(REF), Config(max_locks=1))
+    res = loc.run()
+    assert not res.found
+
+
+def test_fit_for_jev_handles_rounding_and_extreme_aspect_ratios():
+    for w, h in ((2070, 1500), (10, 500), (800, 20), (100, 100)):
+        out = fit_for_jev(Image.new("RGB", (w, h), (10, 20, 30)))
+        assert 280 <= min(out.size) and max(out.size) <= 1568
 
 
 def test_trace_from_mocked_run_validates(tmp_path):
@@ -90,14 +130,16 @@ def test_lock_window_upscales_leaf_to_native_scale():
     assert lk["passed"]
 
 
-def test_rejected_candidate_discounts_tiles_expanded_later():
+def test_rejected_candidate_discounts_near_leaf_tiles_only():
     img = scene(decoys=[(300, 200, 322, 230)])
-    fresh = Locator(FakeJev(), img, Target.from_reference(REF))
-    kids_fresh, _ = fresh.expand(fresh.tree.root)
-    burned = Locator(FakeJev(), img, Target.from_reference(REF))
-    burned._reject(burned.tree.root, [], [300, 200, 322, 230])  # as if this decoy failed a lock
-    kids_burned, _ = burned.expand(burned.tree.root)
-    for a, b in zip(kids_fresh, kids_burned):
-        holds = a.rect.x0 <= 311 < a.rect.x1 and a.rect.y0 <= 215 < a.rect.y1
-        assert b.belief == (a.belief * 0.5 if holds else a.belief)
-    assert any(a.rect.x0 <= 311 < a.rect.x1 and a.rect.y0 <= 215 < a.rect.y1 for a in kids_fresh)
+    loc = Locator(FakeJev(), img, Target.from_reference(REF))
+    # Root tiles are wider than 2 * leaf_side (600 px) so explain-away does not suppress whole root branches
+    root_kids, _ = loc.expand(loc.tree.root)
+    assert all(not loc._can_explain_away(k.rect) for k in root_kids)
+    # Near-leaf tiles containing the rejected decoy ARE discounted
+    near_leaf = Rect(150, 100, 450, 350)
+    assert loc._can_explain_away(near_leaf)
+    assert loc._discount(near_leaf) == 1.0
+    loc._reject(loc.tree.root, [], [300, 200, 322, 230], box_valid=True)
+    assert loc._discount(near_leaf) == 0.5
+    assert loc._discount(Rect(900, 500, 1200, 750)) == 1.0

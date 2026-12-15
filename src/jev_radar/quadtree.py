@@ -142,10 +142,11 @@ class UcbRow:
 
 
 class SearchTree:
-    def __init__(self, root: Rect, c: float = 0.35, overlap: float = 0.3, leaf_side: int = 300) -> None:
+    def __init__(self, root: Rect, c: float = 0.35, overlap: float = 0.3, leaf_side: int = 300, q_floor: float = 0.0) -> None:
         self.c = c
         self.overlap = overlap
         self.leaf_side = leaf_side
+        self.q_floor = q_floor
         self.nodes: dict[str, Node] = {"n0": Node("n0", None, 0, root, belief=1.0)}
         self.root = self.nodes["n0"]
         self.last_evaluated: str | None = None
@@ -155,6 +156,8 @@ class SearchTree:
 
     def exhausted(self, node: Node) -> bool:
         if node.status in ("rejected", "locked"):
+            return True
+        if node.status == "open" and node is not self.root and node.q < self.q_floor:
             return True
         if node.status == "expanded":
             return all(self.exhausted(self.nodes[c]) for c in node.children)

@@ -110,6 +110,30 @@ def _expected(score: dict[str, Any]) -> float:
     return float(score["score"]) / (len(SCORE_LEVELS) - 1)
 
 
+def _valid_prob(v: Any) -> float | None:
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(x) or not (0.0 <= x <= 1.0):
+        return None
+    return x
+
+
+def _valid_box_frac(box: Any) -> dict[str, float] | None:
+    if not isinstance(box, dict):
+        return None
+    vals = {}
+    for k in ("left", "top", "right", "bottom"):
+        v = _valid_prob(box.get(k))
+        if v is None:
+            return None
+        vals[k] = v
+    if not (vals["left"] < vals["right"] and vals["top"] < vals["bottom"]):
+        return None
+    return vals
+
+
 def _box_px(box: dict[str, float], window: Rect) -> list[float]:
     return [
         window.x0 + box["left"] * window.w,
@@ -159,7 +183,13 @@ class Locator:
         self.image = self.image.convert("RGB")
         W, H = self.image.size
         self.bounds = Rect(0, 0, W, H)
-        self.tree = SearchTree(self.bounds, c=self.config.c, overlap=self.config.overlap, leaf_side=self.config.leaf_side)
+        self.tree = SearchTree(
+            self.bounds,
+            c=self.config.c,
+            overlap=self.config.overlap,
+            leaf_side=self.config.leaf_side,
+            q_floor=self.config.q_floor,
+        )
         self.events: list[dict[str, Any]] = []
         self.calls: list[CallRecord] = []
         self._t0 = time.perf_counter()
@@ -204,7 +234,10 @@ class Locator:
         questions: dict[str, dict[str, Any]] = {
             "pick": {
                 "type": "choice",
-                "instructions": f"At most one tile in `tiles` contains {noun}. {tol} Which tile contains it?",
+                "instructions": (
+                    f"Overlapping tiles in `tiles` may both contain {noun}. {tol} "
+                    "Which tile shows the clearest complete occurrence of it?"
+                ),
                 "criteria": {k: f"The tile `tiles.{k}`" for k in tiles} | {"none": "No tile contains it."},
             }
         }
@@ -247,10 +280,19 @@ class Locator:
         if with_box:
             questions["loc"] = {"type": "box", "instructions": f"the single object in `crop` that is {noun}"}
         ans = self._ask(purpose, state, questions, assets)
-        out = {"present": float(ans["present"]["noul"]), "match": round(_expected(ans["match"]), 4)}
+        present = _valid_prob(ans["present"].get("noul"))
+        out: dict[str, Any] = {
+            "present": present if present is not None else 0.0,
+            "match": round(max(0.0, min(1.0, _expected(ans["match"]))), 4),
+            "valid": present is not None,
+        }
         if with_box:
-            out["box_frac"] = ans["loc"]["box"]
-            out["box_confidence"] = float(ans["loc"]["confidence"])
+            loc = ans.get("loc") or {}
+            bfrac = _valid_box_frac(loc.get("box"))
+            bconf = _valid_prob(loc.get("confidence"))
+            out["box_frac"] = bfrac or {"left": 0.0, "top": 0.0, "right": 1.0, "bottom": 1.0}
+            out["box_confidence"] = bconf if bconf is not None else 0.0
+            out["box_valid"] = bfrac is not None and bconf is not None and bconf > 0.0
         return out
 
     def lock(self, node: Node) -> dict[str, Any]:
@@ -261,7 +303,12 @@ class Locator:
         r = self._present_match_box(crop, f"lock:{node.id}")
         r["window"] = window.as_list()
         r["box"] = [round(v, 1) for v in _box_px(r["box_frac"], window)]
-        r["passed"] = r["present"] >= cfg.tau_present and r["match"] >= cfg.tau_match
+        r["passed"] = (
+            bool(r.get("valid", True))
+            and bool(r.get("box_valid", False))
+            and r["present"] + 1e-9 >= cfg.tau_present
+            and r["match"] + 1e-9 >= cfg.tau_match
+        )
         return r
 
     def verify(self, node: Node, lk: dict[str, Any]) -> dict[str, Any]:
@@ -293,9 +340,18 @@ class Locator:
         dist = math.dist(_center(lk["box"]), _center(re["box"])) / size
         drop = lk["present"] - bo["present"]
         match_drop = lk["match"] - bo["match"]
-        passed = re["present"] >= cfg.tau_recrop and dist <= cfg.center_tol and drop >= cfg.tau_drop
         wl, wr = lk["box_confidence"], re["box_confidence"]
-        fused = [(wl * p + wr * q) / (wl + wr or 1) for p, q in zip(lk["box"], re["box"])]
+        wsum = wl + wr
+        boxes_ok = bool(lk.get("box_valid", True)) and bool(re.get("box_valid", False)) and wsum > 0.0
+        passed = (
+            boxes_ok
+            and bool(re.get("valid", True))
+            and bool(bo.get("valid", True))
+            and re["present"] + 1e-9 >= cfg.tau_recrop
+            and dist <= cfg.center_tol + 1e-9
+            and drop + 1e-9 >= cfg.tau_drop
+        )
+        fused = [(wl * p + wr * q) / wsum for p, q in zip(lk["box"], re["box"])] if wsum > 0.0 else list(lk["box"])
         return {
             "recrop": re,
             "blackout": {"mask": mask.as_list(), "fill": list(fill), **bo},
@@ -306,24 +362,32 @@ class Locator:
             "passed": passed,
         }
 
+    def _can_explain_away(self, rect: Rect) -> bool:
+        """Restrict explain-away to leaf-scale / near-leaf tiles so a rejected decoy cannot suppress a whole root branch."""
+        return max(rect.w, rect.h) <= 2 * self.config.leaf_side
+
     @staticmethod
     def _holds(rect: Rect, box: list[float]) -> bool:
         cx, cy = _center(box)
         return rect.x0 <= cx < rect.x1 and rect.y0 <= cy < rect.y1
 
     def _discount(self, rect: Rect) -> float:
-        """Belief multiplier for a tile holding candidates already rejected (explained away)."""
-        return self.config.explain_away ** sum(self._holds(rect, b) for b in self._rejected)
+        """Belief multiplier for a near-leaf tile holding candidates already rejected (explained away)."""
+        if not self._can_explain_away(rect):
+            return 1.0
+        hits = sum(self._holds(rect, b) for b in self._rejected)
+        return max(0.25, self.config.explain_away ** hits) if hits else 1.0
 
-    def _reject(self, node: Node, path: list[Node], box: list[float]) -> None:
+    def _reject(self, node: Node, path: list[Node], box: list[float], box_valid: bool = True) -> None:
         node.status = "rejected"
         self.tree.backprop(path, 0.0)
-        self._rejected.append(box)
         hit = []
-        for n in self.tree.nodes.values():
-            if n.status == "open" and self._holds(n.rect, box):
-                n.belief *= self.config.explain_away
-                hit.append(n.id)
+        if box_valid:
+            self._rejected.append(box)
+            for n in self.tree.nodes.values():
+                if n.status == "open" and self._can_explain_away(n.rect) and self._holds(n.rect, box):
+                    n.belief = max(n.belief * self.config.explain_away, n.belief * 0.25)
+                    hit.append(n.id)
         self._emit("explain_away", node=node.id, box=box, discounted=hit)
 
     # -- search loop -------------------------------------------------------
@@ -339,7 +403,16 @@ class Locator:
                 break
             sel = self.tree.select()
             if sel is None:
-                result = Result(False, "every branch explored and rejected")
+                has_below_floor = any(
+                    n.status == "open" and n is not self.tree.root and n.q < cfg.q_floor
+                    for n in self.tree.nodes.values()
+                )
+                reason = (
+                    f"no remaining branch above the {cfg.q_floor} belief floor"
+                    if has_below_floor
+                    else "every branch explored and rejected"
+                )
+                result = Result(False, reason)
                 break
             path, tables = sel
             node = path[-1]
@@ -352,9 +425,6 @@ class Locator:
             )
             if back:
                 self._emit("backtrack", src=self.tree.last_evaluated, dst=node.id, pivot=pivot, q=round(node.q, 4))
-            if node is not self.tree.root and node.q < cfg.q_floor:
-                result = Result(False, f"best remaining branch belief {node.q:.3f} is below the {cfg.q_floor} floor")
-                break
             self.tree.last_evaluated = node.id
             if not self.tree.is_leaf(node):
                 _, reward = self.expand(node)
@@ -367,7 +437,7 @@ class Locator:
             lk = self.lock(node)
             self._emit("lock", node=node.id, **{k: v for k, v in lk.items() if k != "box_frac"})
             if not lk["passed"]:
-                self._reject(node, path, lk["box"])
+                self._reject(node, path, lk["box"], box_valid=bool(lk.get("box_valid", False)))
                 continue
             if len(self.calls) + 2 > cfg.max_calls:
                 result = Result(False, "call budget exhausted before verification")
@@ -386,7 +456,7 @@ class Locator:
                 center = [round(v, 2) for v in _center(vf["box"])]
                 result = Result(True, "locked and verified", vf["box"], center, round(conf, 4), node.id)
             else:
-                self._reject(node, path, lk["box"])
+                self._reject(node, path, lk["box"], box_valid=bool(lk.get("box_valid", False)))
         self._wall_ms = (time.perf_counter() - self._t0) * 1000
         self._emit("result", **asdict(result))
         return result

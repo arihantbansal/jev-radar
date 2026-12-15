@@ -25,17 +25,23 @@ class JevError(RuntimeError):
 
 
 def fit_for_jev(img: Image.Image) -> Image.Image:
-    """Scale an image into Jev's 280..1568 px per-side window, preserving aspect."""
+    """Scale (and if extreme-aspect, pad) an image into Jev's 280..1568 px per-side window."""
     w, h = img.size
-    scale = 1.0
     if max(w, h) > MAX_SIDE:
         scale = MAX_SIDE / max(w, h)
-    if min(w, h) * scale < MIN_SIDE:
-        scale = MIN_SIDE / min(w, h)
-    if max(w, h) * scale > MAX_SIDE:
-        raise JevError(f"image {w}x{h} cannot fit Jev's {MIN_SIDE}-{MAX_SIDE}px limits; pad it first")
-    if scale != 1.0:
-        img = img.resize((max(MIN_SIDE, round(w * scale)), max(MIN_SIDE, round(h * scale))), Image.LANCZOS)
+        w, h = max(1, min(MAX_SIDE, round(w * scale))), max(1, min(MAX_SIDE, round(h * scale)))
+        img = img.resize((w, h), Image.LANCZOS)
+    if min(w, h) < MIN_SIDE:
+        scale = min(MIN_SIDE / min(w, h), MAX_SIDE / max(w, h))
+        if scale > 1.0:
+            w = max(1, min(MAX_SIDE, round(w * scale)))
+            h = max(1, min(MAX_SIDE, round(h * scale)))
+            img = img.resize((w, h), Image.LANCZOS)
+    if min(img.size) < MIN_SIDE:
+        pw, ph = max(MIN_SIDE, img.width), max(MIN_SIDE, img.height)
+        canvas = Image.new("RGB", (pw, ph), (0, 0, 0))
+        canvas.paste(img, ((pw - img.width) // 2, (ph - img.height) // 2))
+        img = canvas
     return img
 
 
@@ -95,7 +101,9 @@ class JevClient:
 
     timeout_s: float = 90.0
     max_retries: int = 3
+    max_retry_wait_s: float = 10.0
     calls: list[CallRecord] = field(default_factory=list)
+    http_attempts: int = 0
     _lock: Lock = field(default_factory=Lock, repr=False)
 
     def __post_init__(self) -> None:
@@ -113,12 +121,24 @@ class JevClient:
 
     def ask(self, purpose: str, state: Any, questions: dict[str, dict[str, Any]], assets: Assets) -> CallRecord:
         body = {"model": MODEL, "state": state, "questions": questions, "assets": assets.entries}
+        deadline = time.perf_counter() + self.timeout_s
         for attempt in range(self.max_retries + 1):
             t0 = time.perf_counter()
+            with self._lock:
+                self.http_attempts += 1
             resp = self._http.post(API_URL, json=body)
             latency = (time.perf_counter() - t0) * 1000
-            if resp.status_code in (429, 500, 502, 503, 504) and attempt < self.max_retries:
-                time.sleep(float(resp.headers.get("retry-after", 2 ** attempt)))
+            if resp.status_code in (429, 500, 502, 503, 504, 529) and attempt < self.max_retries:
+                raw_wait = resp.headers.get("retry-after")
+                try:
+                    wait = float(raw_wait) if raw_wait is not None else float(2 ** attempt)
+                except ValueError:
+                    wait = float(2 ** attempt)
+                remaining = deadline - time.perf_counter()
+                wait = min(self.max_retry_wait_s, max(0.0, wait))
+                if remaining <= wait:
+                    raise JevError(f"Jev HTTP {resp.status_code} exceeded total call deadline ({self.timeout_s}s)")
+                time.sleep(wait)
                 continue
             if resp.status_code != 200:
                 raise JevError(f"Jev returned HTTP {resp.status_code}: {resp.text[:400]}")

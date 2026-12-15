@@ -12,17 +12,17 @@ These are single recorded live runs against `jev-latest`, which resolved to `jev
 
 | Benchmark | Target | Result | Calls | Wall time | Input tokens | Cost | Pixel error | IoU |
 |---|---|---|---:|---:|---:|---:|---:|---:|
-| TypeSafe challenge wall, 1671×941 | reference logo | found center (1185.3, 619.2) | 6 | 9.49 s | 45,868 | $0.00193 | 5.4 px | 0.601 |
-| Absent-target wall (logo erased) | reference logo | **abstained**: correct | 14 | 19.37 s | 131,711 | $0.00553 | – | – |
+| TypeSafe challenge wall, 1671×941 | reference logo | found center (1185.3, 619.2) | 6 | 9.49 s | 45,868 | $0.00193 | 5.4 px | 0.600 |
+| Absent-target wall (logo erased) | reference logo | **abstained**: correct | 18 | 24.20 s | 166,836 | $0.00701 | – | – |
 | Relocated-logo wall (moved to top-left) | reference logo | found center (285.9, 270.0) | 6 | 8.53 s | 45,879 | $0.00193 | 7.1 px | 0.572 |
-| Cluttered dashboard, 1600×900, 138 icons | reference logo | found center (1119.6, 483.2) | 6 | 3.83 s | 44,648 | $0.00187 | 16.4 px | 0.300 |
-| Same dashboard, bonus | text: "the tiny red rocket icon" | found center (797.1, 703.1) | 6 | 4.54 s | 38,064 | $0.00160 | 0.1 px | 0.793 |
+| Cluttered dashboard, 1600×900, 138 icons | reference logo | found center (1119.6, 483.2) | 6 | 3.83 s | 44,648 | $0.00188 | 16.4 px | 0.300 |
+| Same dashboard, bonus | text: "the tiny red rocket icon" | found center (797.1, 703.1) | 6 | 4.54 s | 38,064 | $0.00160 | 0.1 px (0.8 px rasterized) | 0.793 |
 
 All five recorded runs are correct. "Correct" means the center lies within one target size of the ground-truth center for a present target, and `FOUND=False` for the absent wall.
 
 - **Challenge wall.** The ground-truth box is (1176, 599)–(1198, 629), center (1187, 614). The given answer is (1186, 614).
-- **Development runs.** Every live run during development was also correct: wall 2/2, absent 3/3, relocated 2/2, dashboard 1/1, query 1/1. The absent wall abstained after 12, 18 and 14 calls in its three runs, because Jev's probabilities vary slightly from run to run.
-- **Total spend.** About $0.031, including probes and re-runs.
+- **Substantiated trace spend.** The 5 committed live traces total **341,295 input tokens ($0.01433)** across 42 Jev calls. *(Separately observed during development before final trace capture, not committed as traces: additional tuning/repeat runs totaled ≈$0.025.)*
+- **Rocket bounds note.** The metadata box reports 0.11 px center error; measured against actual Pillow-rasterized changed pixels `(787, 689)–(806, 716)`, center error is **0.81 px**.
 - **Wall time.** Wall time can be lower than summed API latency because the two verification requests run concurrently.
 
 ## How it works
@@ -31,17 +31,19 @@ All five recorded runs are correct. "Correct" means the center lies within one t
 scene ──► root tile (whole image)
            │
            ▼
-   ┌───────────────── UCB1 descent ─────────────────┐
-   │ child = argmax  Q + c·√(ln N_parent / (n + 1)) │◄─────────────┐
-   └────────────────────────────────────────────────┘              │
+   ┌──────────── UCB1-inspired descent ──────────────┐
+   │ child = argmax  Q + c·√(ln(N_parent+1)/(n + 1)) │◄────────────┐
+   │ (open leaves with Q < 0.15 pruned before pick)  │             │
+   └─────────────────────────────────────────────────┘             │
            │ unexpanded, large                 │ leaf (≤300 px)    │
            ▼                                   ▼                   │
   EXPAND (1 request)                 LOCK (1 request, ×3 upscale)  │
-  split into 2×2 / 3×2 tiles          Noul  present?               │
+  split into 2×2 / 3×2 / 2×3 tiles    Noul  present?               │
   with 30% overlap                    Score how close a match?     │
-  Choice  which tile? (+ none)        Box   where?                 │
-  Noul    per tile, companion          │ pass: Noul ≥ .70 ∧ Score ≥ .55
-  belief = √(Noul·Choice/max)·(1−none) ▼                           │
+  Choice  clearest complete tile?     Box   where?                 │
+  Noul    per tile, companion          │ pass: valid Box,          │
+  belief = √(Noul·Choice/max)·(1−none) │ Noul ≥ .70 ∧ Score ≥ .55  │
+           │                           ▼                           │
            │                      VERIFY (2 concurrent requests)   │
            │                        re-crop  Box + Noul, centered  │
            │                        blackout same window, box      │
@@ -51,20 +53,20 @@ scene ──► root tile (whole image)
            │                              Noul drops ≥ .15         │
            │                         │ pass ──► FOUND              │
            │                         │ fail ──► reject leaf,       │
-           │                         │          explain-away       │
+           │                         │          near-leaf discount │
            └── backprop reward ──────┴─────────────────────────────┘
                (max child belief, or 0 for a rejected leaf)
-     ABSTAIN when best remaining belief < 0.15, 4 locks fail, or 18 calls are spent
+     ABSTAIN when no open leaf has Q ≥ 0.15, 4 locks fail, or 18 calls are spent
 ```
 
-- **Overlapping quadtree** (`quadtree.py`). Each node splits into a grid that keeps children near-square: 3×2 for wide tiles, 2×2 otherwise. Neighbors share 30% of a child's size. Any target smaller than that shared band lies wholly inside at least one child, so a target on a seam is never cut in half. The challenge logo sits on a root seam, and the tests check this property.
-- **Bandit over space** (`quadtree.py`). Every node keeps a prior belief, a visit count and a reward sum. Q starts at the belief, which counts as one pseudo-observation. When zooming in disappoints, the low reward pulls Q down along the whole path. UCB1 then jumps to the best sibling branch, and the trace records this as a `backtrack`. Greedy zooming would stay stuck under a false positive.
+- **Overlapping quadtree** (`quadtree.py`). Each node splits into a grid that keeps children near-square: `3×2` for wide tiles, `2×3` for tall tiles, `2×2` otherwise. Neighbors share 30% of a child's size. Any target smaller than that shared band lies wholly inside at least one child, so a target on a seam is never cut in half. The challenge logo sits on a root seam, and the tests check this property.
+- **UCB1-inspired bandit over space** (`quadtree.py`). Every node keeps a prior belief, a visit count and a reward sum. Q starts at the belief, which counts as one pseudo-observation. Open leaves below `q_floor` (`0.15`) are pruned during selection so a low-belief branch with a high exploration bonus cannot trigger premature abstention while higher-belief branches remain. When zooming in disappoints, the low reward pulls Q down along the path and UCB jumps to the best remaining sibling (`backtrack`).
 - **All four primitives** (`locator.py`):
-  - **Choice** ranks the overlapping tiles against each other, with a `none` option.
+  - **Choice** picks the clearest complete occurrence across overlapping tiles (explicitly allowing duplicates and `none`).
   - A companion **Noul** per tile judges each tile on its own.
   - **Score** grades how closely the best candidate matches, on four described levels.
-  - **Box** gives the edges.
-- **Native-scale lock.** A 400 px tile left at native size gave Box confidence 0.30 in an early probe. Leaves are therefore at most ~240×190 px, padded 12% and upscaled ×3 before the lock question, so a 22×30 px logo becomes about 66×90 px.
+  - **Box** gives the edges (validated for ordered normalized edges and positive confidence before fusion).
+- **Native-scale lock.** A 400 px tile left at native size gave Box confidence 0.30 in an early probe. Leaves have maximum side `≤ 300 px`, padded 12% and upscaled ×3 before the lock question, so a 22×30 px logo becomes about 66×90 px.
 - **Counterfactual blackout.** The predicted box, padded 25%, is filled with the median color of a thin ring around it, and the same window is asked again. A real target makes presence collapse:
 
   | Benchmark | Noul before | Noul after blackout | Drop |
@@ -74,7 +76,7 @@ scene ──► root tile (whole image)
   | dashboard | 0.87 | 0.07 | +0.80 |
   | rocket | 0.98 | 0.07 | +0.91 |
 
-- **Explain-away.** A rejected candidate probably drove the beliefs of every overlapping tile that contains it. Those tiles, including ones created later, have their belief halved, so the search does not re-lock the same decoy through a neighboring leaf.
+- **Near-leaf explain-away.** When a leaf lock is rejected, overlapping **near-leaf tiles** (`max side ≤ 2 × leaf_side`) containing that rejected box have their belief halved (capped at 0.25×), reducing repeated re-locks of the same decoy without suppressing large root branches that might hold a real target elsewhere.
 - **Polarity-invariant reference.** The reference is sent as a strip: the logo beside its inverted grayscale twin. The instructions say the copy may appear "in any color or tint, possibly as a thin outline", which covers the dark-on-pink logo versus the pink-outline-on-black target without hardcoding any color. In query mode the description replaces the reference.
 
 ### What "zero segmentation" does and does not mean
@@ -88,8 +90,8 @@ The locator never thresholds pixels, labels components or filters by color. Two 
 
 - **Thresholds were tuned on probes of the challenge wall only.** The probes were the target crop versus two hexagon decoys. The dashboard and the text query were held out.
 - **The challenge-wall margin is thin.** On the wall, the target's lock Noul was 0.72 against a 0.70 gate. Decoy locks on the absent wall scored 0.38–0.68. A different Jev release could cross that line.
-- **Jev's Box runs slightly tall and low on these targets.** That shows on the wall (+5 px in y) and the dashboard, where IoU is 0.30 but the center is inside the logo's footprint. No offset is applied, because it would overfit.
-- **Abstaining costs more than finding.** The absent run spends 14 calls exploring every root branch before it gives up. That is the price of not hallucinating, and it is still $0.0055.
+- **Jev's Box runs slightly tall and low on these targets.** That shows on the wall (+5 px in y) and the dashboard, where IoU is 0.30 and the predicted center `y=483.2` sits 0.2 px below the ground-truth bottom edge `483` (passing the declared 1-target-size center-distance tolerance, though slightly outside the box). No offset is applied, because it would overfit.
+- **Abstaining costs more than finding.** The absent run expands 5 of 6 root branches, backtracks 11 times, and rejects 4 decoy locks across 18 calls ($0.0070) before stopping. That is the price of not hallucinating.
 - **One run per benchmark is recorded.** This is a demonstration, not a statistical evaluation.
 
 ## Reproduce
