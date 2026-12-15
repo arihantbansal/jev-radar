@@ -76,7 +76,7 @@ scene ──► root tile (whole image)
   | dashboard | 0.87 | 0.07 | +0.80 |
   | rocket | 0.98 | 0.07 | +0.91 |
 
-- **Near-leaf explain-away.** When a leaf lock is rejected, overlapping **near-leaf tiles** (`max side ≤ 2 × leaf_side`) containing that rejected box have their belief halved (capped at 0.25×), reducing repeated re-locks of the same decoy without suppressing large root branches that might hold a real target elsewhere.
+- **Near-leaf explain-away.** When a leaf lock is rejected, open **near-leaf tiles** (`max side ≤ 2 × leaf_side`) containing that rejected box have their belief halved, and tiles expanded later over rejected boxes start discounted (at most to 0.25×), reducing repeated re-locks of the same decoy without suppressing large root branches that might hold a real target elsewhere.
 - **Polarity-invariant reference.** The reference is sent as a strip: the logo beside its inverted grayscale twin. The instructions say the copy may appear "in any color or tint, possibly as a thin outline", which covers the dark-on-pink logo versus the pink-outline-on-black target without hardcoding any color. In query mode the description replaces the reference.
 
 ### What "zero segmentation" does and does not mean
@@ -107,22 +107,24 @@ uv run jev-radar locate path/to/image.jpg --ref path/to/target.png
 uv run jev-radar locate path/to/image.jpg --query "the tiny red rocket icon"
 
 uv run jev-radar replay data/traces/wall.json   # re-print a recorded run, no API calls
-uv run jev-radar bundle                         # data/traces/*.json -> web/traces.js
-open web/index.html                             # offline Radar Replay visualizer
+
+cd web && pnpm install
+pnpm dev                                        # Radar Replay at http://localhost:4321, live-reloads traces
+pnpm build && pnpm preview                      # type-check, build web/dist, serve it
 ```
 
 `scripts/fetch_assets.py` restores `assets/challenge.jpg` and `assets/typesafe_logo.png` from a local copy and checks their SHA-256 hashes.
 
 ## Radar Replay visualizer
 
-`web/index.html` works from `file://` with no server and no network. It loads the bundled traces from `web/traces.js` and the scene images by relative path.
+`web/` is a small Astro site with no UI framework. At build time it reads `data/traces/*.json` and the scene images directly (`web/src/lib/traces.ts`), so a freshly recorded trace shows up on the next build with no export step. The first scene's finished state is rendered into the HTML; one short script (`web/src/lib/player.ts`) drives playback, and CSS draws the regions, boxes and comparison. `web/dist/` is static and works from any file server, with no network access.
 
 - It opens on the finished Original run. Switch scenes with the selector or the keys 1–5.
 - Scrub the timeline, step with the arrow keys, or press Replay search (Space) to watch the search play.
 - The stage dims everything outside the active region. Candidate boxes are pink, rejected ones are dashed, and Show answer draws the exact ground-truth box.
 - After verification, drag the before/after divider or press and hold it to cover the target and see how far the presence score falls.
 - Search details shows the UCB1-inspired table, Choice/Noul expansion scores and coordinates for each step.
-- Deep links work, for example `web/index.html#run=absent&step=-1`.
+- Deep links work, for example `http://localhost:4321/#run=absent&step=-1`. Rows in the results table link to their scene.
 
 ## Layout
 
@@ -132,9 +134,9 @@ src/jev_radar/
   quadtree.py    overlapping split geometry, UCB1 selection, backprop, backtrack detection
   locator.py     Choice/Noul expansion, native-scale Box lock, re-crop + blackout verification, search loop
   benchmarks.py  ground truth, scene generators, evaluator, trace schema and validator
-  cli.py         locate | bench | replay | scenes | bundle, with streaming rich output
+  cli.py         locate | bench | replay | scenes, with streaming rich output
 tests/           mocked-Jev tests: geometry, seam coverage, UCB, backtracking, explain-away, abstention, traces
 data/scenes/     generated benchmark scenes and their ground truth (scenes.json)
 data/traces/     recorded live runs
-web/             offline replay visualizer
+web/             Astro replay visualizer (src/lib: trace loader, pure replay model, player)
 ```

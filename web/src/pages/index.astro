@@ -1,0 +1,31 @@
+---
+import "../styles/global.css";
+import Player from "../components/Player.astro";
+import Runs from "../components/Runs.astro";
+import { scenes } from "../lib/traces";
+---
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Jev Radar</title>
+  </head>
+  <body>
+    <div class="page">
+      <header>
+        <h1>Jev Radar</h1>
+        <p>Watch Jev find a tiny target in a crowded image.</p>
+      </header>
+      <Player scenes={scenes} />
+      <Runs />
+    </div>
+  </body>
+</html>
+
+<style>
+  header { height: 90px; display: flex; flex-direction: column; justify-content: flex-end; padding-bottom: 6px; }
+  h1 { margin: 0; font-size: 26px; line-height: 32px; font-weight: 600; letter-spacing: -0.04em; }
+  p { margin: 2px 0 0; color: var(--secondary); }
+  @media (max-width: 640px) { header { height: auto; padding: 24px 0 8px; } }
+</style>

@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from jev_radar.benchmarks import TRACES, evaluate, iou, validate_trace
+from jev_radar.benchmarks import ROOT, TRACES, evaluate, iou, validate_trace
 
 RECORDED = sorted(TRACES.glob("*.json"))
 
@@ -26,6 +26,14 @@ def test_recorded_eval_matches_result(path):
     t = json.loads(path.read_text())
     gt = tuple(t["eval"]["gt_box"]) if t["eval"]["gt_box"] else None
     assert evaluate(t["result"]["found"], t["result"]["box"], gt) == t["eval"]
+
+
+@pytest.mark.parametrize("path", RECORDED, ids=lambda p: p.stem)
+def test_recorded_trace_images_exist(path):
+    # The web build (web/src/lib/traces.ts) imports these files by their trace-relative paths.
+    t = json.loads(path.read_text())
+    for rel in (t["image"]["path"], t["target"]["reference"]):
+        assert rel is None or (ROOT / rel).is_file(), f"{path.name} points at missing {rel}"
 
 
 def test_validator_names_the_broken_field():

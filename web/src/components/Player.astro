@@ -1,0 +1,269 @@
+---
+/**
+ * The replay player. The build renders the finished first scene so the page is complete before any
+ * script runs; src/lib/player.ts then takes over with the same pure model from src/lib/replay.ts.
+ */
+import Segmented from "./Segmented.astro";
+import Chevron from "./Chevron.astro";
+import { fit, framesOf, place, playLabel, progress, railAt, stepText } from "../lib/replay";
+import type { Box, SceneTrace } from "../lib/types";
+
+interface Props { scenes: SceneTrace[] }
+const { scenes } = Astro.props;
+const t = scenes[0];
+const { frames } = framesOf(t);
+const n = frames.length, step = n - 1, f = frames[step], rail = railAt(t, f);
+const W = t.image.width, H = t.image.height, full: Box = [0, 0, W, H];
+// Inline JSON must never close its own <script> element.
+const payload = JSON.stringify(scenes).replace(/</g, "\\u003c");
+---
+<div class="toolbar">
+  <Segmented id="scenes" name="scene" label="Scene" wrap checked={t.key} options={scenes.map(s => ({ value: s.key, label: s.label }))} />
+  <label class="switch" id="answerLabel" title={t.gt ? undefined : "There is no target in this scene"}>
+    <input type="checkbox" role="switch" id="answer" disabled={!t.gt} />
+    <span class="trk"><span class="knob"></span></span>Show answer
+  </label>
+</div>
+
+<main class="player">
+  <section aria-label="Search replay">
+    <div class="art" id="stage">
+      <img class="scene-img" id="sceneImg" src={t.image.url} width={W} height={H} alt={`${t.label} scene. ${rail.title}.`} fetchpriority="high" />
+      <div class:list={["focus", { whole: !f.focus }]} id="focus" style={place(f.focus ?? full, full)}></div>
+      <div class="marks" id="marks">
+        {f.siblings.map(b => <div class="box sib" style={place(b, full)}></div>)}
+        {f.candidate && <div class:list={["box", f.candidate.ok ? "ok" : "reject"]} style={place(f.candidate.box, full)}></div>}
+        {f.rejects.map(b => <div class="box reject" style={place(b, full)}></div>)}
+      </div>
+      <div class="box gt" id="gt" hidden style={t.gt ? place(t.gt, full) : undefined}></div>
+    </div>
+    <div class="scrub" id="scrub" style={`--p:${progress(step, n)}%;--segs:${Math.max(1, n - 1)}`}>
+      <div class="scrub-in" aria-hidden="true"><div class="trk"></div><div class="ticks"></div><div class="fill"></div><div class="thumb"></div></div>
+      <input type="range" id="timeline" min="0" max={n - 1} step="1" value={step} aria-label="Search step" aria-valuetext={stepText(step, n)} />
+    </div>
+    <div class="controls">
+      <button class="btn primary" id="play" type="button">{playLabel(false, step, n)}</button>
+      <button class="btn" id="prev" type="button" disabled={step === 0}>Previous</button>
+      <button class="btn" id="next" type="button" disabled={step === n - 1}>Next</button>
+      <span class="speed">Speed
+        <Segmented id="speed" name="speed" label="Speed" small checked="1" options={["0.5", "1", "2"].map(v => ({ value: v, label: `${v}×` }))} />
+      </span>
+      <span class="caption stepno" id="stepno">{stepText(step, n)}</span>
+    </div>
+  </section>
+
+  <aside class="rail">
+    <div class="target">
+      <img id="refImg" src={"referenceUrl" in t.target ? t.target.referenceUrl : undefined} hidden={!("referenceUrl" in t.target)} alt="Reference image of the target" width="56" height="56" />
+      <div>
+        <div class="caption">Looking for</div>
+        <div class="what" id="refText" hidden={"query" in t.target}>This reference image</div>
+        <div class="query" id="queryText" hidden={!("query" in t.target)}>{"query" in t.target ? `“${t.target.query}”` : ""}</div>
+      </div>
+    </div>
+
+    <div class="outcome" aria-live="polite">
+      <h2 id="title">{rail.title}</h2>
+      <div class="note" id="note" hidden={!rail.switching}>Switching to another region</div>
+      <p id="sentence">{rail.sentence}</p>
+      <div class="caption meta" id="meta">{rail.meta}</div>
+    </div>
+
+    <div>
+      <div id="regionView" hidden={rail.mode !== "region"}>
+        <div class="view">
+          <div class="crop" id="regionCrop" style={rail.mode === "region" ? fit(rail.win) : undefined}>
+            <img class="scene-img" id="regionImg" src={t.image.url} alt="" style={rail.mode === "region" ? place(full, rail.win) : undefined} />
+            {rail.mode === "region" && rail.box
+              ? <div class:list={["box", rail.box.ok ? "ok" : "reject"]} id="regionBox" style={place(rail.box.box, rail.win)}></div>
+              : <div class="box" id="regionBox" hidden></div>}
+          </div>
+        </div>
+        <div class="labels caption">
+          <span id="regionL">{rail.mode === "region" && rail.left}</span>
+          <span id="regionR" class:list={{ mono: rail.mode === "region" && rail.mono }}>{rail.mode === "region" && rail.right}</span>
+        </div>
+      </div>
+
+      <div id="cmpView" hidden={rail.mode !== "compare"}>
+        <div class="view cmp" id="cmp" style={rail.mode === "compare" ? `--split:${rail.split}%` : undefined}>
+          <div class="crop">
+            <img class="scene-img" id="beforeImg" src={t.image.url} alt="" style={rail.mode === "compare" ? place(full, rail.win) : undefined} />
+            <div class="box ok" id="beforeBox" style={rail.mode === "compare" ? place(rail.box, rail.win) : undefined}></div>
+          </div>
+          <div class="crop after">
+            <img class="scene-img" id="afterImg" src={t.image.url} alt="" style={rail.mode === "compare" ? place(full, rail.win) : undefined} />
+            <div class="mask" id="mask" style={rail.mode === "compare" ? `${place(rail.mask, rail.win)};background:${rail.fill}` : undefined}></div>
+          </div>
+          <div class="divider"><div class="handle"><i></i><i></i></div></div>
+          <input type="range" id="split" min="0" max="100" step="any" value={rail.mode === "compare" ? rail.split : 50} aria-label="Compare original crop with target covered" />
+        </div>
+        <div class="labels caption"><span>Original crop</span><span>Target covered</span></div>
+        <p class="readout" id="drop">{rail.mode === "compare" && rail.drop}</p>
+        <div class="caption" id="recrop">{rail.mode === "compare" && rail.recrop}</div>
+        <div class="caption hint">Drag to compare. Press and hold to cover the target.</div>
+      </div>
+
+      <div id="rejectView" hidden={rail.mode !== "rejects"}>
+        <div class="rejects" id="rejects"></div>
+        <p class="readout" id="absentLine"></p>
+      </div>
+    </div>
+
+    <details class="disc" id="searchDetails">
+      <summary>Search details <Chevron /></summary>
+      <div class="disc-body" id="detailBody"></div>
+    </details>
+  </aside>
+</main>
+
+<script type="application/json" id="traces" is:inline set:html={payload}></script>
+<script>
+  import { start } from "../lib/player";
+  start();
+</script>
+
+<style is:global>
+  /* Global because src/lib/player.ts creates boxes, crops and detail tables at run time. */
+  .toolbar { min-height: 48px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+
+  .switch {
+    display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 2px;
+    color: var(--secondary); font-size: 13px; line-height: 18px; font-weight: 500; cursor: pointer; white-space: nowrap;
+    transition: color 140ms var(--ease);
+  }
+  .switch input { position: absolute; opacity: 0; pointer-events: none; }
+  .switch:hover, .switch:has(:checked) { color: var(--text); }
+  .switch:has(:focus-visible) .trk { outline: 2px solid rgba(245, 245, 246, 0.6); outline-offset: 2px; }
+  .switch .trk {
+    position: relative; width: 30px; height: 18px; border-radius: 9px;
+    background: var(--raised); border: 1px solid var(--line-strong);
+    transition: background 220ms var(--ease), border-color 220ms var(--ease);
+  }
+  .switch .knob {
+    position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%;
+    background: var(--secondary); transition: transform 220ms var(--ease), background 220ms var(--ease);
+  }
+  .switch:has(:checked) .trk { background: var(--text); border-color: var(--text); }
+  .switch:has(:checked) .knob { transform: translateX(12px); background: var(--canvas); }
+  .switch:has(:disabled) { opacity: 0.4; cursor: default; color: var(--secondary); }
+
+  .player { display: grid; grid-template-columns: minmax(0, 1fr) 344px; gap: 28px; margin-top: 16px; align-items: start; }
+
+  /* Stage: the scene image with the search drawn over it in image-relative percentages. */
+  .art { position: relative; background: var(--artwork); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .art > img { display: block; width: 100%; height: auto; }
+  .marks { position: absolute; inset: 0; }
+  .focus {
+    position: absolute; box-shadow: 0 0 0 100vmax var(--dim);
+    transition: left 420ms var(--ease), top 420ms var(--ease), width 420ms var(--ease), height 420ms var(--ease);
+  }
+  .focus.whole { box-shadow: none; }
+  .focus::after {
+    content: ""; position: absolute; inset: 0; outline: 1.5px solid var(--text); outline-offset: -0.75px;
+    transition: opacity 420ms var(--ease);
+  }
+  .focus.whole::after { opacity: 0; }
+  .art.still *, .art.still *::after { transition: none !important; }
+
+  /* Boxes sit on their exact edges: the stroke is centered on the edge, with a dark halo under it. */
+  .box {
+    --bw: 1.5px; --c: var(--text);
+    position: absolute; pointer-events: none;
+    outline: var(--bw) solid var(--c); outline-offset: calc(var(--bw) / -2);
+    box-shadow: 0 0 0 calc(var(--bw) / 2 + 1px) var(--halo), inset 0 0 0 calc(var(--bw) / 2 + 1px) var(--halo);
+  }
+  .box.ok { --bw: 2px; --c: var(--accent); }
+  .box.reject { --c: var(--reject); outline-style: dashed; }
+  .box.gt { outline-style: dashed; }
+  .box.sib { --bw: 1px; box-shadow: none; opacity: 0.34; }
+  .box.fade { animation: fade-in 220ms var(--ease); }
+  .box.snap { animation: snap 420ms var(--ease); }
+  @keyframes fade-in { from { opacity: 0; } }
+  @keyframes snap { from { left: var(--fl); top: var(--ft); width: var(--fw); height: var(--fh); } }
+
+  /* Timeline: a native range input over a drawn track, both driven by --p. */
+  .scrub { position: relative; height: 24px; margin-top: 12px; }
+  .scrub-in { position: absolute; left: 6px; right: 6px; top: 0; bottom: 0; pointer-events: none; }
+  .scrub .trk { position: absolute; left: 0; right: 0; top: 11px; height: 2px; border-radius: 1px; background: var(--line); }
+  .scrub .ticks {
+    position: absolute; left: -0.5px; width: calc(100% + 1px); top: 8px; height: 8px;
+    background: repeating-linear-gradient(to right, var(--line-strong) 0 1px, transparent 1px calc((100% - 1px) / var(--segs)));
+  }
+  .scrub .fill { position: absolute; left: 0; top: 11px; width: var(--p); height: 2px; border-radius: 1px; background: var(--accent); transition: width 220ms var(--ease); }
+  .scrub .thumb {
+    position: absolute; top: 6px; left: var(--p); width: 12px; height: 12px; margin-left: -6px; border-radius: 50%;
+    background: var(--text); box-shadow: 0 0 0 3px var(--canvas); transition: left 220ms var(--ease), transform 100ms var(--ease);
+  }
+  .scrub:has(input:active) .fill, .scrub:has(input:active) .thumb { transition: none; }
+  .scrub:has(input:active) .thumb { transform: scale(1.15); }
+  .scrub:has(input:focus-visible) .thumb { outline: 2px solid rgba(245, 245, 246, 0.6); outline-offset: 2px; }
+
+  /* Native ranges stay invisible but take every pointer and key; their thumb width sets the value mapping. */
+  .scrub input, .cmp input {
+    position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0;
+    -webkit-appearance: none; appearance: none; background: none;
+  }
+  .scrub input { cursor: pointer; }
+  .scrub input::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 24px; }
+  .scrub input::-moz-range-thumb { width: 12px; height: 24px; border: 0; }
+  .cmp input { cursor: ew-resize; touch-action: pan-y; }
+  .cmp input::-webkit-slider-thumb { -webkit-appearance: none; width: 1px; height: 100%; }
+  .cmp input::-moz-range-thumb { width: 1px; height: 100%; border: 0; }
+
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+  .speed { display: inline-flex; align-items: center; gap: 8px; margin-left: 8px; color: var(--muted); font-size: 13px; font-weight: 500; }
+  .stepno { margin-left: auto; }
+
+  /* Right rail */
+  .rail { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+  .target { display: flex; align-items: center; gap: 12px; min-height: 56px; }
+  .target img { width: 56px; height: 56px; flex: none; display: block; object-fit: contain; background: var(--artwork); border: 1px solid var(--line); border-radius: 6px; }
+  .target > div { min-width: 0; }
+  .target .what { font-size: 14px; line-height: 21px; color: var(--secondary); }
+  .target .query { font-size: 16px; line-height: 22px; font-weight: 550; color: var(--text); }
+
+  .outcome h2 { margin: 0; font-size: 28px; line-height: 34px; font-weight: 550; letter-spacing: -0.02em; }
+  .outcome .note { margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 18px; }
+  .outcome p { margin: 8px 0 0; color: var(--secondary); }
+  .outcome .meta { margin-top: 8px; }
+
+  .view { position: relative; aspect-ratio: 6 / 5; background: var(--artwork); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .view.small { border-radius: 6px; }
+  .crop { position: absolute; inset: 0; overflow: hidden; }
+  .crop img { position: absolute; max-width: none; }
+  .mask { position: absolute; }
+
+  @property --split { syntax: "<percentage>"; inherits: true; initial-value: 50%; }
+  .cmp { user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+  .cmp.anim { transition: --split 220ms var(--ease); }
+  .cmp .after { clip-path: inset(0 0 0 var(--split)); }
+  .cmp .divider { position: absolute; top: 0; bottom: 0; left: var(--split); width: 2px; margin-left: -1px; background: var(--text); pointer-events: none; }
+  .cmp .handle {
+    position: absolute; top: 50%; left: 50%; width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 50%;
+    background: var(--text); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+    display: flex; align-items: center; justify-content: center; gap: 3px;
+  }
+  .cmp .handle i { width: 1.5px; height: 8px; border-radius: 1px; background: var(--canvas); }
+  .cmp:has(input:focus-visible) { outline: 2px solid rgba(245, 245, 246, 0.6); outline-offset: 2px; }
+
+  .labels { display: flex; justify-content: space-between; gap: 12px; margin-top: 8px; }
+  .readout { margin: 12px 0 0; }
+  .readout + .caption { margin-top: 2px; }
+  .hint { margin-top: 8px; }
+  .rejects { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 8px; }
+  .rejects figure { margin: 0; }
+  .rejects figcaption { margin-top: 4px; }
+
+  tr.on td { color: var(--text); }
+  tr.on td.pick { color: var(--accent); }
+
+  @media (max-width: 999px) {
+    .player { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+  }
+  @media (max-width: 640px) {
+    .toolbar { padding-top: 6px; }
+    .speed { margin-left: 0; }
+    .stepno { display: none; }
+  }
+</style>

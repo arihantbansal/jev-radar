@@ -1,0 +1,59 @@
+---
+/** A segmented control built on native radios: arrow keys, focus and form state come free. */
+interface Props {
+  id: string;
+  name: string;
+  label: string;
+  options: { value: string; label: string }[];
+  checked: string;
+  small?: boolean;
+  /** Wrap into full-width rows on phones instead of overflowing. */
+  wrap?: boolean;
+}
+const { id, name, label, options, checked, small = false, wrap = false } = Astro.props;
+---
+<fieldset class:list={["seg", { small, wrap }]} id={id}>
+  <legend class="sr-only">{label}</legend>
+  {options.map(o => (
+    <label><input type="radio" name={name} value={o.value} checked={o.value === checked} /><span>{o.label}</span></label>
+  ))}
+</fieldset>
+
+<style>
+  .seg {
+    position: relative; display: inline-flex; min-width: 0; height: 36px; margin: 0; padding: 2px;
+    background: var(--surface); border: 1px solid var(--line); border-radius: 8px;
+  }
+  label {
+    position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center;
+    height: 30px; padding: 0 12px; border-radius: 6px;
+    color: var(--secondary); font-size: 13px; line-height: 18px; font-weight: 500;
+    white-space: nowrap; cursor: pointer; transition: color 140ms var(--ease), transform 100ms var(--ease);
+  }
+  .small label { padding: 0 10px; }
+  label:hover, label:has(:checked) { color: var(--text); }
+  label:active { transform: scale(0.98); }
+  label:has(:focus-visible) { outline: 2px solid rgba(245, 245, 246, 0.6); outline-offset: 2px; }
+  @media (max-width: 640px) {
+    .wrap { display: flex; flex-wrap: wrap; width: 100%; height: auto; }
+    .wrap label { flex: 1 1 auto; padding: 0 10px; }
+  }
+  input { position: absolute; inset: 0; margin: 0; opacity: 0; pointer-events: none; }
+
+  /* The raised indicator: static where anchor positioning is missing, sliding where it exists. */
+  label:has(:checked) {
+    background: var(--raised);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+  }
+  @supports (anchor-scope: --a) {
+    .seg { anchor-scope: --seg-on; }
+    label:has(:checked) { anchor-name: --seg-on; background: none; box-shadow: none; }
+    .seg::after {
+      content: ""; position: absolute; position-anchor: --seg-on;
+      top: anchor(top); left: anchor(left); right: anchor(right); bottom: anchor(bottom);
+      background: var(--raised); border-radius: 6px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+      transition: top 240ms var(--ease), left 240ms var(--ease), right 240ms var(--ease), bottom 240ms var(--ease);
+    }
+  }
+</style>

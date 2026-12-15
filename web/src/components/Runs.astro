@@ -1,0 +1,73 @@
+---
+/** The five recorded searches and the method notes, rendered once at build time. */
+import Chevron from "./Chevron.astro";
+import { config as c, runs } from "../lib/traces";
+import { fmt } from "../lib/replay";
+
+const thresholds: [string, string][] = [
+  ["Presence needed to keep a close look", fmt(c.tau_present)],
+  ["Match score needed", fmt(c.tau_match)],
+  ["Presence needed on the re-crop", fmt(c.tau_recrop)],
+  ["Minimum presence drop when covered", fmt(c.tau_drop)],
+  ["Exploration constant c", fmt(c.c)],
+  ["Call budget", String(c.max_calls)],
+  ["Close looks allowed", String(c.max_locks)],
+  ["Smallest tile", `${c.leaf_side} px`],
+  ["Tile overlap", `${Math.round(c.overlap * 100)}%`],
+];
+---
+<section class="runs" aria-labelledby="runsTitle">
+  <h2 id="runsTitle">Five recorded searches</h2>
+  <div class="tablewrap">
+    <table id="runs">
+      <thead>
+        <tr><th>Scene</th><th>Result</th><th class="num">Calls</th><th class="num">Time</th><th class="num">Cost</th><th class="num">Error</th></tr>
+      </thead>
+      <tbody>
+        {runs.map((r, i) => (
+          <tr data-key={r.key} class:list={{ on: i === 0 }}>
+            <td><a href={`#run=${r.key}`}>{r.label}</a></td>
+            <td>{r.found ? "Found" : "No match"}</td>
+            <td class="num">{r.calls}</td>
+            <td class="num">{fmt(r.wall_ms / 1000, 1)} s</td>
+            <td class="num">${fmt(r.cost_usd, 4)}</td>
+            <td class="num">{r.pixelError != null ? `${fmt(r.pixelError, 1)} px` : "–"}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  <details class="disc">
+    <summary>Thresholds and method <Chevron /></summary>
+    <div class="disc-body notes">
+      <dl class="kv">
+        {thresholds.map(([k, v]) => <><dt>{k}</dt><dd class:list={{ mono: k === "Smallest tile" }}>{v}</dd></>)}
+      </dl>
+      <p>Each region is split into overlapping tiles. One Jev call rates them all with a Choice across the tiles and a Noul per tile, and a UCB1-inspired rule decides where to look next, so the search can back out of a disappointing branch.</p>
+      <p>When a tile is small enough, Jev looks again at full resolution and draws a Box. A match only counts if a re-centered crop agrees and covering the box with nearby background makes the presence score fall.</p>
+      <p class="caption">Keys: Space plays or pauses, ← and → step, 1–5 switch scenes.</p>
+    </div>
+  </details>
+</section>
+
+<style>
+  .runs { margin-top: 48px; }
+  h2 { margin: 0 0 16px; font-size: 16px; line-height: 22px; font-weight: 550; }
+  .tablewrap { overflow-x: auto; }
+  table { min-width: 560px; font-size: 14px; line-height: 21px; }
+  td { padding: 10px 16px 10px 0; }
+  th { padding-right: 16px; }
+  td:first-child, th:first-child { padding-left: 12px; }
+  tbody tr { position: relative; transition: background 140ms var(--ease); }
+  tbody tr:hover, tbody tr.on { background: var(--surface); }
+  tbody tr.on td { color: var(--text); }
+  /* The scene link covers its whole row. */
+  a { color: inherit; text-decoration: none; }
+  a::after { content: ""; position: absolute; inset: 0; }
+  a:focus-visible { outline: none; }
+  tr:has(a:focus-visible) { outline: 2px solid rgba(245, 245, 246, 0.6); outline-offset: -2px; }
+  .disc { margin-top: 24px; }
+  .notes { max-width: 640px; }
+  .notes p { margin: 0; color: var(--secondary); }
+  @media (max-width: 640px) { .runs { margin-top: 40px; } }
+</style>
