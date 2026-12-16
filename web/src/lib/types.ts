@@ -50,6 +50,7 @@ export interface SceneTrace {
   key: string;
   label: string;
   model: string;
+  credit?: string;
   image: { url: string; width: number; height: number };
   target: { query: string } | { referenceUrl: string };
   gt: Box | null;

@@ -131,6 +131,9 @@ def cmd_bench(args: argparse.Namespace) -> int:
     names = list(benches) if args.name == "all" else [args.name]
     for name in names:
         bench = benches[name]
+        if not bench.image.exists() or (bench.reference is not None and not bench.reference.exists()):
+            hint = " Run `uv run jev-radar fetch-pip` first." if name == "pip" else " Run `uv run jev-radar scenes` first."
+            raise SystemExit(f"Missing scene asset for benchmark {name!r}: {bench.image}.{hint}")
         target = Target(query=bench.query) if bench.query else Target.from_reference(Image.open(bench.reference))
         loc = Locator(JevClient(), Image.open(bench.image), target, Config(max_calls=args.max_calls), on_event=render_event)
         res = loc.run()
@@ -154,6 +157,12 @@ def cmd_replay(args: argparse.Namespace) -> int:
 def cmd_scenes(_: argparse.Namespace) -> int:
     meta = B.generate_scenes()
     console.print_json(json.dumps(meta))
+    return 0
+
+
+def cmd_fetch_pip(_: argparse.Namespace) -> int:
+    scene, ref = B.fetch_pip()
+    console.print(f"Downloaded Where's Pip? hard-1 (by @dave8172) → {scene}, {ref}")
     return 0
 
 
@@ -182,6 +191,9 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("scenes", help="regenerate the benchmark scenes")
     p.set_defaults(fn=cmd_scenes)
+
+    p = sub.add_parser("fetch-pip", help="download @dave8172's external Where's Pip? hard-1 assets into data/external/")
+    p.set_defaults(fn=cmd_fetch_pip)
 
     args = ap.parse_args(argv)
     return args.fn(args)

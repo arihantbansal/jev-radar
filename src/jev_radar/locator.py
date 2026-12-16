@@ -268,10 +268,20 @@ class Locator:
             questions[f"has_{k}"] = {"type": "noul", "instructions": f"Does `tiles.{k}` contain {noun}? {tol}"}
         ans = self._ask(f"expand:{node.id}", state, questions, assets)
         probs = ans["pick"]["probabilities"]
-        p_none = float(probs.get("none", 0.0))
-        p_max = max(float(probs[k]) for k in tiles) or 1e-9
-        nouls = [float(ans[f"has_{k}"]["noul"]) for k in tiles]
-        rel = [float(probs[k]) / p_max for k in tiles]
+        if not isinstance(probs, dict):
+            raise ValueError(f"expand:{node.id}: choice probabilities missing")
+        p_none = _valid_prob(probs.get("none", 0.0))
+        if p_none is None:
+            p_none = 0.0
+        tile_probs: list[float] = []
+        nouls: list[float] = []
+        for k in tiles:
+            pk = _valid_prob(probs.get(k))
+            nk = _valid_prob(ans[f"has_{k}"].get("noul"))
+            tile_probs.append(pk if pk is not None else 0.0)
+            nouls.append(nk if nk is not None else 0.0)
+        p_max = max(tile_probs) or 1e-9
+        rel = [p / p_max for p in tile_probs]
         # Choice ranks the tiles against each other; the companion Noul judges each tile alone.
         beliefs = [math.sqrt(n * r) * (1 - p_none) for n, r in zip(nouls, rel)]
         beliefs = [b * self._discount(r) for b, r in zip(beliefs, rects)]
@@ -281,7 +291,7 @@ class Locator:
             node=node.id,
             rect=node.rect.as_list(),
             children=[k.to_json() for k in kids],
-            choice={k: round(float(v), 4) for k, v in probs.items()},
+            choice={k: round(v, 4) for k, v in ((k, _valid_prob(raw)) for k, raw in probs.items()) if v is not None},
             choice_confidence=ans["pick"].get("confidence"),
             nouls=dict(zip([k.id for k in kids], nouls)),
         )

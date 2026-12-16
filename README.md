@@ -2,7 +2,7 @@
 
 Find a tiny target in any large image with TypeSafe's Jev, without segmenting the image.
 
-Most solutions to the Jev logo challenge threshold the black background (`red > 96`), label connected components, and score each blob. That works only on the challenge wall. Jev Radar never thresholds, labels or color-filters the scene. It treats the search as best-arm identification over an overlapping spatial quadtree. Jev supplies every judgment about *where*. Code owns the geometry, the bandit bookkeeping and the decision policy.
+Segmentation-and-label pipelines work cleanly on uniform-background icon sheets, but break on cluttered colorful scenes, dashboards, or crowds. Jev Radar never thresholds, labels or color-filters the scene. It treats the search as best-arm identification over an overlapping spatial quadtree. Jev supplies every judgment about *where*. Code owns the geometry, the bandit bookkeeping and the decision policy.
 
 The same CLI, with the same frozen thresholds, finds the outline logo on the pink challenge wall, abstains when the logo is erased, follows the logo when it is moved, finds an orange logo on a colorful analytics dashboard, finds "the tiny red rocket icon" from a text query alone, and finds Pip in `@dave8172`'s external 521-person, 26-decoy hard-mode crowd scene after rejecting a decoy and backtracking across the root.
 
@@ -22,7 +22,8 @@ These are single recorded live runs against `jev-latest`, which resolved to `jev
 All six recorded runs are correct. "Correct" means the center lies within one target size of the ground-truth center for a present target, and `FOUND=False` for the absent wall.
 
 - **Challenge wall.** The ground-truth box is (1176, 599)–(1198, 629), center (1187, 614). The given answer is (1186, 614).
-- **External blind benchmark (`pip`).** Run blind with frozen thresholds on `hard-1.png` + `pip.png` from `@dave8172`'s [Where's Pip?](https://quirkyagents.com/wizard/projects/wheres-pip/play/) hard mode (521 people, 26 lookalike decoys). Jev initially descended into the wrong root quadrant (`n0.0`), rejected a decoy lock (`Noul 0.65 < 0.70`), discounted overlapping tiles, and UCB exploration backtracked across the root to `n0.1` to lock and verify Pip (`Noul 0.83 → 0.16` under blackout).
+- **External crowd benchmark (`pip`).** Run with frozen thresholds on `hard-1.png` + `pip.png` from `@dave8172`'s public [Where's Pip? You vs Jev](https://quirkyagents.com/wizard/projects/wheres-pip/play/) game (521 people, 26 lookalike decoys; note that `@dave8172`'s own page already includes a Jev solver — we use his hard-mode crowd scene here as a third-party stress test with ground truth from his upstream `scenes.json`). Jev initially descended into the wrong root quadrant (`n0.0`), rejected a decoy lock (`Noul 0.65 < 0.70`), discounted overlapping tiles, and UCB exploration backtracked across the root to `n0.1` to lock and verify Pip (`Noul 0.83 → 0.16` under blackout). Out of respect for upstream rights, the two Where's Pip PNGs are not redistributed in Git; run `uv run jev-radar fetch-pip` to download them locally into `data/external/` (gitignored) for live re-runs or viewing the 6th scene in Radar Replay.
+- **Historical trace note.** The four earlier positive traces (`wall`, `relocated`, `dashboard`, `dashboard-query`) were recorded before the below-floor UCB display prune was added; `absent` and `pip` were recorded after. `tests/test_traces.py` replays all six traces' recorded Jev answers offline through the current `Locator` and verifies identical calls, decisions, and boxes.
 - **Substantiated trace spend.** The 6 committed live traces total **454,103 input tokens ($0.01907)** across 54 Jev calls. *(Separately observed during development before final trace capture, not committed as traces: additional tuning, an earlier absent run, and an initial blind Pip test totaled ≈$0.036.)*
 - **Rocket bounds note.** The metadata box reports 0.11 px center error; measured against actual Pillow-rasterized changed pixels `(787, 689)–(806, 716)`, center error is **0.81 px**.
 - **Wall time.** Wall time can be lower than summed API latency because the two verification requests run concurrently.
@@ -102,8 +103,9 @@ The locator never thresholds pixels, labels components or filters by color. Two 
 
 ```bash
 uv sync
-uv run pytest -q                                # offline search, verification and recorded traces
+uv run pytest -q                                # offline search, verification and 6-trace locator replay
 uv run jev-radar scenes                         # regenerate data/scenes (deterministic)
+uv run jev-radar fetch-pip                      # optional: download @dave8172's Where's Pip? hard-1 into data/external/
 
 export TYPESAFE_API_KEY=...                     # read from the environment only
 uv run jev-radar bench wall                     # or: absent | relocated | dashboard | dashboard-query | pip | all
@@ -121,7 +123,7 @@ Both challenge assets are tracked in Git. To recover a missing file, run `git re
 
 ## Radar Replay visualizer
 
-`web/` is a small Astro site with no UI framework. At build time it reads `data/traces/*.json` and the scene images directly (`web/src/lib/traces.ts`), so a freshly recorded trace shows up on the next build with no export step. The first scene's finished state is rendered into the HTML; one short script (`web/src/lib/player.ts`) drives playback, and CSS draws the regions, boxes and comparison. `web/dist/` is static and works from any file server, with no network access.
+`web/` is a small Astro site with no UI framework. At build time it reads `data/traces/*.json` and the scene images directly (`web/src/lib/traces.ts`), so a freshly recorded trace shows up on the next build with no export step. If you have fetched `@dave8172`'s optional Where's Pip? assets with `uv run jev-radar fetch-pip`, Radar Replay automatically includes the 6th scene with visible creator credit; otherwise it builds cleanly with the 5 self-contained scenes. The first scene's finished state is rendered into the HTML; one short script (`web/src/lib/player.ts`) drives playback, and CSS draws the regions, boxes and comparison. `web/dist/` is static and works from any file server, with no network access.
 
 - It opens on the finished Original run. Switch scenes with the selector or the keys 1–6.
 - Scrub the timeline, step with the arrow keys, or press Replay search (Space) to watch the search play at a fixed step tempo (not real-time API pacing; each run's actual wall time is shown in the rail and summary table).

@@ -3,14 +3,14 @@
  "benchmark": "pip",
  "title": "Where's Pip? hard mode (521 people, 26 decoys)",
  "image": {
-  "path": "assets/wheres_pip_hard1.png",
+  "path": "data/external/wheres_pip_hard1.png",
   "width": 1536,
   "height": 1536
  },
  "target": {
   "mode": "reference",
   "query": null,
-  "reference": "assets/wheres_pip_ref.png"
+  "reference": "data/external/wheres_pip_ref.png"
  },
  "model": "jev-1.14.0",
  "events": [

@@ -20,6 +20,7 @@ from PIL import Image, ImageDraw
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "assets"
 SCENES = ROOT / "data" / "scenes"
+EXTERNAL = ROOT / "data" / "external"
 TRACES = ROOT / "data" / "traces"
 TRACE_SCHEMA = "jev-radar/trace@1"
 
@@ -27,8 +28,10 @@ WALL = ASSETS / "challenge.jpg"
 LOGO = ASSETS / "typesafe_logo.png"
 WALL_GT = (1176, 599, 1198, 629)  # the hidden outline logo on the challenge wall, (x0, y0, x1, y1)
 # External hard-mode crowd benchmark by @dave8172 (https://quirkyagents.com/wizard/projects/wheres-pip/play/)
-PIP_SCENE = ASSETS / "wheres_pip_hard1.png"
-PIP_REF = ASSETS / "wheres_pip_ref.png"
+# Ground truth from upstream scenes.json (size=1536, box={left:0.8307, top:0.0807, right:0.849, bottom:0.112}).
+PIP_BASE_URL = "https://quirkyagents.com/wizard/projects/wheres-pip/play/scenes"
+PIP_SCENE = EXTERNAL / "wheres_pip_hard1.png"
+PIP_REF = EXTERNAL / "wheres_pip_ref.png"
 PIP_GT = (1276, 124, 1304, 172)  # hard-1 (1536x1536, 521 people, 26 decoys, 28x48 Pip)
 
 
@@ -396,6 +399,18 @@ def generate_scenes() -> dict[str, Any]:
     }
     (SCENES / "scenes.json").write_text(json.dumps(meta, indent=2) + "\n")
     return meta
+
+
+def fetch_pip() -> tuple[Path, Path]:
+    """Download the external Where's Pip? hard-1 scene and reference sprite from @dave8172's site."""
+    import urllib.request
+
+    EXTERNAL.mkdir(parents=True, exist_ok=True)
+    for src, dst in (("hard-1.png", PIP_SCENE), ("pip.png", PIP_REF)):
+        req = urllib.request.Request(f"{PIP_BASE_URL}/{src}", headers={"User-Agent": "jev-radar"})
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            dst.write_bytes(resp.read())
+    return PIP_SCENE, PIP_REF
 
 
 def load_trace(path: Path) -> dict[str, Any]:

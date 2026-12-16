@@ -218,6 +218,9 @@ export function start(): void {
     $("refText").hidden = "query" in t.target;
     $("queryText").hidden = !("query" in t.target);
     $("queryText").textContent = "query" in t.target ? `“${t.target.query}”` : "";
+    const cred = $("credit");
+    cred.hidden = !t.credit;
+    cred.textContent = t.credit ?? "";
     if (t.gt) gtBox.style.cssText = place(t.gt, full());
     go(s, false);
   }
@@ -307,7 +310,8 @@ export function start(): void {
     const ownsArrows = t.matches("input[type=range], input[type=radio]");
     if (ev.key === " ") {
       if (t.matches("input[type=checkbox]")) return;
-      ev.preventDefault(); setPlaying(!playing);
+      ev.preventDefault();
+      if (!ev.repeat) setPlaying(!playing);
     } else if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") {
       if (ownsArrows) return;
       ev.preventDefault(); setPlaying(false); go(step + (ev.key === "ArrowRight" ? 1 : -1));

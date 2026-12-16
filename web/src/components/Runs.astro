@@ -15,9 +15,10 @@ const thresholds: [string, string][] = [
   ["Smallest tile", `${c.leaf_side} px`],
   ["Tile overlap", `${Math.round(c.overlap * 100)}%`],
 ];
+const countWord = runs.length === 6 ? "Six" : runs.length === 5 ? "Five" : String(runs.length);
 ---
 <section class="runs" aria-labelledby="runsTitle">
-  <h2 id="runsTitle">Six recorded searches</h2>
+  <h2 id="runsTitle">{countWord} recorded searches</h2>
   <div class="tablewrap">
     <table id="runs">
       <thead>
@@ -45,7 +46,7 @@ const thresholds: [string, string][] = [
       </dl>
       <p>Each region is split into overlapping tiles. One Jev call rates them all with a Choice across the tiles and a Noul per tile, and a UCB1-inspired rule decides where to look next, so the search can back out of a disappointing branch.</p>
       <p>When a tile is small enough, Jev looks again at full resolution and draws a Box. A match only counts if a re-centered crop agrees and covering the box with nearby background makes the presence score fall.</p>
-      <p class="caption">Playback runs at a fixed step tempo, not real-time API pacing. Keys: Space plays or pauses, ← and → step, 1–6 switch scenes.</p>
+      <p class="caption">Playback runs at a fixed step tempo, not real-time API pacing. Keys: Space plays or pauses, ← and → step, 1–{runs.length} switch scenes.</p>
     </div>
   </details>
 </section>
@@ -53,10 +54,10 @@ const thresholds: [string, string][] = [
 <style>
   .runs { margin-top: 48px; }
   h2 { margin: 0 0 16px; font-size: 16px; line-height: 22px; font-weight: 550; }
-  .tablewrap { overflow-x: auto; }
-  table { min-width: 560px; font-size: 14px; line-height: 21px; }
-  td { padding: 10px 16px 10px 0; }
-  th { padding-right: 16px; }
+  .tablewrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  table { width: 100%; font-size: 14px; line-height: 21px; }
+  td { padding: 10px 12px 10px 0; white-space: nowrap; }
+  th { padding-right: 12px; white-space: nowrap; }
   td:first-child, th:first-child { padding-left: 12px; }
   tbody tr { position: relative; transition: background 140ms var(--ease); }
   tbody tr:hover, tbody tr.on { background: var(--surface); }

@@ -50,6 +50,7 @@ const payload = JSON.stringify(scenes).replace(/</g, "\\u003c");
       </span>
       <span class="caption stepno" id="stepno">{stepText(step, n)}</span>
     </div>
+    <p class="caption replay-note">Recorded replay · fixed step timing (not real-time API pacing).</p>
   </section>
 
   <aside class="rail">
@@ -59,6 +60,7 @@ const payload = JSON.stringify(scenes).replace(/</g, "\\u003c");
         <div class="caption">Looking for</div>
         <div class="what" id="refText" hidden={"query" in t.target}>This reference image</div>
         <div class="query" id="queryText" hidden={!("query" in t.target)}>{"query" in t.target ? `“${t.target.query}”` : ""}</div>
+        <div class="caption credit" id="credit" hidden={!t.credit}>{t.credit ?? ""}</div>
       </div>
     </div>
 
@@ -151,8 +153,10 @@ const payload = JSON.stringify(scenes).replace(/</g, "\\u003c");
   .player { display: grid; grid-template-columns: minmax(0, 1fr) 344px; gap: 28px; margin-top: 16px; align-items: start; }
 
   /* Stage: the scene image with the search drawn over it in image-relative percentages. */
-  .art { position: relative; background: var(--artwork); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
-  .art > img { display: block; width: 100%; height: auto; }
+  .art { position: relative; width: fit-content; max-width: 100%; margin: 0 auto; background: var(--artwork); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .art > img { display: block; width: auto; max-width: 100%; max-height: min(62vh, 620px); height: auto; }
+  .replay-note { margin: 8px 0 0; }
+  .credit { margin-top: 2px; }
   .marks { position: absolute; inset: 0; }
   .focus {
     position: absolute; box-shadow: 0 0 0 100vmax var(--dim);

@@ -96,10 +96,10 @@ function describe(t: SceneTrace, f: Frame): { title: string; sentence: string; s
       if (e.found) return { title: "Target found", sentence: "Jev found the target, and covering it made the presence score collapse." };
       const k = f.locks.length;
       return {
-        title: "No match confirmed",
+        title: "No match found in budget",
         sentence: k
-          ? `Jev checked ${k} possible ${k === 1 ? "match" : "matches"} and none held up, so it reports no match.`
-          : "No region looked strong enough to check closely, so Jev reports no match.",
+          ? `Jev checked ${k} possible ${k === 1 ? "match" : "matches"} and none held up before the call budget ran out.`
+          : "No region looked strong enough to check closely, so Jev abstained.",
       };
     }
   }
@@ -146,7 +146,7 @@ export function railAt(t: SceneTrace, f: Frame): Rail {
     return {
       ...base, mode: "rejects",
       items: f.locks.map(l => ({ win: insetWindow(l.box, W, H), box: l.box, caption: `Presence ${fmt(l.present)}` })),
-      line: `No match confirmed after ${callCount(e.calls)}.`,
+      line: `No match found within ${callCount(e.calls)}.`,
     };
   }
   if (L && (e.type === "lock" || e.type === "explain_away")) {
