@@ -26,6 +26,10 @@ TRACE_SCHEMA = "jev-radar/trace@1"
 WALL = ASSETS / "challenge.jpg"
 LOGO = ASSETS / "typesafe_logo.png"
 WALL_GT = (1176, 599, 1198, 629)  # the hidden outline logo on the challenge wall, (x0, y0, x1, y1)
+# External hard-mode crowd benchmark by @dave8172 (https://quirkyagents.com/wizard/projects/wheres-pip/play/)
+PIP_SCENE = ASSETS / "wheres_pip_hard1.png"
+PIP_REF = ASSETS / "wheres_pip_ref.png"
+PIP_GT = (1276, 124, 1304, 172)  # hard-1 (1536x1536, 521 people, 26 decoys, 28x48 Pip)
 
 
 @dataclass(frozen=True)
@@ -34,11 +38,12 @@ class Benchmark:
     title: str
     image: Path
     gt: tuple[int, int, int, int] | None
-    query: str | None = None  # None: search for the reference logo
+    query: str | None = None  # None: search for the reference image
+    ref_image: Path | None = None
 
     @property
     def reference(self) -> Path | None:
-        return None if self.query else LOGO
+        return None if self.query else (self.ref_image or LOGO)
 
 
 def _scene_meta() -> dict[str, Any]:
@@ -61,6 +66,13 @@ def benchmarks() -> dict[str, Benchmark]:
             SCENES / "dashboard.png",
             tuple(meta["dashboard"]["rocket_gt"]),
             query="the tiny red rocket icon",
+        ),
+        "pip": Benchmark(
+            "pip",
+            "Where's Pip? hard mode (521 people, 26 decoys)",
+            PIP_SCENE,
+            PIP_GT,
+            ref_image=PIP_REF,
         ),
     }
 

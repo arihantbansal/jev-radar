@@ -27,6 +27,7 @@ const SCENES: [key: string, label: string][] = [
   ["relocated", "Logo moved"],
   ["dashboard", "Dashboard"],
   ["dashboard-query", "Text search"],
+  ["pip", "Where's Pip?"],
 ];
 
 function imageUrl(path: string): string {

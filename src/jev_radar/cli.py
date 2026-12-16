@@ -171,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(fn=cmd_locate)
 
     p = sub.add_parser("bench", help="run a recorded benchmark live and write its trace")
-    p.add_argument("name", choices=["wall", "absent", "relocated", "dashboard", "dashboard-query", "all"])
+    p.add_argument("name", choices=["wall", "absent", "relocated", "dashboard", "dashboard-query", "pip", "all"])
     p.add_argument("--out", default=str(B.TRACES))
     p.add_argument("--max-calls", type=int, default=Config.max_calls)
     p.set_defaults(fn=cmd_bench)

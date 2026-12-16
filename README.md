@@ -4,7 +4,7 @@ Find a tiny target in any large image with TypeSafe's Jev, without segmenting th
 
 Most solutions to the Jev logo challenge threshold the black background (`red > 96`), label connected components, and score each blob. That works only on the challenge wall. Jev Radar never thresholds, labels or color-filters the scene. It treats the search as best-arm identification over an overlapping spatial quadtree. Jev supplies every judgment about *where*. Code owns the geometry, the bandit bookkeeping and the decision policy.
 
-The same CLI, with the same thresholds, finds the outline logo on the pink challenge wall, abstains when the logo is erased, follows the logo when it is moved, finds an orange logo on a colorful analytics dashboard, and finds "the tiny red rocket icon" from a text query alone.
+The same CLI, with the same frozen thresholds, finds the outline logo on the pink challenge wall, abstains when the logo is erased, follows the logo when it is moved, finds an orange logo on a colorful analytics dashboard, finds "the tiny red rocket icon" from a text query alone, and finds Pip in `@dave8172`'s external 521-person, 26-decoy hard-mode crowd scene after rejecting a decoy and backtracking across the root.
 
 ## Live results
 
@@ -13,15 +13,17 @@ These are single recorded live runs against `jev-latest`, which resolved to `jev
 | Benchmark | Target | Result | Calls | Wall time | Input tokens | Cost | Pixel error | IoU |
 |---|---|---|---:|---:|---:|---:|---:|---:|
 | TypeSafe challenge wall, 1671×941 | reference logo | found center (1185.3, 619.2) | 6 | 9.49 s | 45,868 | $0.00193 | 5.4 px | 0.600 |
-| Absent-target wall (logo erased) | reference logo | **abstained**: correct | 18 | 24.20 s | 166,836 | $0.00701 | – | – |
+| Absent-target wall (logo erased) | reference logo | **abstained**: correct | 18 | 20.34 s | 166,837 | $0.00701 | – | – |
 | Relocated-logo wall (moved to top-left) | reference logo | found center (285.9, 270.0) | 6 | 8.53 s | 45,879 | $0.00193 | 7.1 px | 0.572 |
-| Cluttered dashboard, 1600×900, 138 icons | reference logo | found center (1119.6, 483.2) | 6 | 3.83 s | 44,648 | $0.00188 | 16.4 px | 0.300 |
+| Cluttered dashboard, 1600×900, 138 icons | reference logo | found center (1119.6, 483.2) | 6 | 3.83 s | 44,648 | $0.00187 | 16.4 px | 0.300 |
 | Same dashboard, bonus | text: "the tiny red rocket icon" | found center (797.1, 703.1) | 6 | 4.54 s | 38,064 | $0.00160 | 0.1 px (0.8 px rasterized) | 0.793 |
+| Where's Pip? hard-1, 1536×1536, 521 people, 26 decoys *(by [@dave8172](https://quirkyagents.com/wizard/projects/wheres-pip/play/))* | reference Pip (28×48 px) | found center (1288.4, 158.7) after 1 decoy reject + root backtrack | 12 | 8.20 s | 112,807 | $0.00474 | 10.8 px | 0.544 |
 
-All five recorded runs are correct. "Correct" means the center lies within one target size of the ground-truth center for a present target, and `FOUND=False` for the absent wall.
+All six recorded runs are correct. "Correct" means the center lies within one target size of the ground-truth center for a present target, and `FOUND=False` for the absent wall.
 
 - **Challenge wall.** The ground-truth box is (1176, 599)–(1198, 629), center (1187, 614). The given answer is (1186, 614).
-- **Substantiated trace spend.** The 5 committed live traces total **341,295 input tokens ($0.01433)** across 42 Jev calls. *(Separately observed during development before final trace capture, not committed as traces: additional tuning/repeat runs totaled ≈$0.025.)*
+- **External blind benchmark (`pip`).** Run blind with frozen thresholds on `hard-1.png` + `pip.png` from `@dave8172`'s [Where's Pip?](https://quirkyagents.com/wizard/projects/wheres-pip/play/) hard mode (521 people, 26 lookalike decoys). Jev initially descended into the wrong root quadrant (`n0.0`), rejected a decoy lock (`Noul 0.65 < 0.70`), discounted overlapping tiles, and UCB exploration backtracked across the root to `n0.1` to lock and verify Pip (`Noul 0.83 → 0.16` under blackout).
+- **Substantiated trace spend.** The 6 committed live traces total **454,103 input tokens ($0.01907)** across 54 Jev calls. *(Separately observed during development before final trace capture, not committed as traces: additional tuning, an earlier absent run, and an initial blind Pip test totaled ≈$0.036.)*
 - **Rocket bounds note.** The metadata box reports 0.11 px center error; measured against actual Pillow-rasterized changed pixels `(787, 689)–(806, 716)`, center error is **0.81 px**.
 - **Wall time.** Wall time can be lower than summed API latency because the two verification requests run concurrently.
 
@@ -75,6 +77,7 @@ scene ──► root tile (whole image)
   | relocated | 0.73 | 0.19 | +0.54 |
   | dashboard | 0.87 | 0.07 | +0.80 |
   | rocket | 0.98 | 0.07 | +0.91 |
+  | pip | 0.83 | 0.16 | +0.67 |
 
 - **Near-leaf explain-away.** When a leaf lock is rejected, open **near-leaf tiles** (`max side ≤ 2 × leaf_side`) containing the rejected box's center have their belief halved, and tiles expanded later over rejected box centers start discounted (at most to 0.25×), reducing repeated re-locks of the same decoy without suppressing large root branches that might hold a real target elsewhere.
 - **Polarity-invariant reference.** The reference is sent as a strip: the logo beside its inverted grayscale twin. The instructions say the copy may appear "in any color or tint, possibly as a thin outline", which covers the dark-on-pink logo versus the pink-outline-on-black target without hardcoding any color. In query mode the description replaces the reference.
@@ -88,11 +91,12 @@ The locator never thresholds pixels, labels components or filters by color. Two 
 
 ## Honest limits
 
-- **Thresholds were tuned on probes of the challenge wall only.** The probes were the target crop versus two hexagon decoys. The dashboard and the text query were held out.
-- **The challenge-wall margin is thin.** On the wall, the target's lock Noul was 0.72 against a 0.70 gate. Decoy locks on the recorded absent wall scored **0.47–0.61**. A different Jev release could cross that line.
+- **Thresholds were tuned on probes of the challenge wall only.** The probes were the target crop versus two hexagon decoys. The dashboard, the text query, and the external `Where's Pip?` hard-mode scene were held out and run with frozen thresholds.
+- **The challenge-wall margin is thin.** On the wall, the target's lock Noul was 0.72 against a 0.70 gate. Decoy locks on the recorded absent wall scored **0.54–0.62**. A different Jev release could cross that line.
+- **UCB exploration is exercised on decoys, not easy single-descent runs.** On the 4 original/synthetic positive runs (`wall`, `relocated`, `dashboard`, `dashboard-query`), Jev picks the right branch immediately and pure greedy descent (`c = 0`) takes the same 6 calls with 0 backtracks. UCB exploration earns its keep when Jev gets misdirected by decoys: on `Where's Pip?` hard mode, `n0.0.2.1.2` fails its decoy lock and UCB's exploration bonus jumps straight out of `n0.0` (bypassing higher-`Q` siblings inside `n0.0`) to `n0.1` and finds Pip.
 - **Jev's Box runs slightly tall and low on these targets.** That shows on the wall (+5 px in y) and the dashboard, where IoU is 0.30 and the predicted center `y=483.2` sits 0.2 px below the ground-truth bottom edge `483` (passing the declared 1-target-size center-distance tolerance, though slightly outside the box). No offset is applied, because it would overfit.
-- **Abstaining costs more than finding.** The absent run expands 5 of 6 root branches, backtracks 11 times, and rejects 4 decoy locks across 18 calls ($0.0070) before stopping. That is the price of not hallucinating.
-- **One run per benchmark is recorded.** This is a demonstration, not a statistical evaluation.
+- **Abstention is budget-constrained, not exhaustive.** The absent run expands all 6 root branches, backtracks 11 times, and rejects 4 decoy locks across 18 calls ($0.00701) before stopping with 26 open nodes still above `q_floor = 0.15`. Abstaining costs ~3× a clean find, and cannot prove absence outside the call/lock budget.
+- **One run per benchmark is recorded.** This is a demonstration, not a statistical evaluation. (The `Where's Pip?` blind test also succeeded on an earlier unrecorded CLI run: 11 calls, $0.00420, center `(1285.7, 164.1)`.)
 
 ## Reproduce
 
@@ -102,7 +106,7 @@ uv run pytest -q                                # offline search, verification a
 uv run jev-radar scenes                         # regenerate data/scenes (deterministic)
 
 export TYPESAFE_API_KEY=...                     # read from the environment only
-uv run jev-radar bench wall                     # or: absent | relocated | dashboard | dashboard-query | all
+uv run jev-radar bench wall                     # or: absent | relocated | dashboard | dashboard-query | pip | all
 uv run jev-radar locate path/to/image.jpg --ref path/to/target.png
 uv run jev-radar locate path/to/image.jpg --query "the tiny red rocket icon"
 
@@ -119,8 +123,8 @@ Both challenge assets are tracked in Git. To recover a missing file, run `git re
 
 `web/` is a small Astro site with no UI framework. At build time it reads `data/traces/*.json` and the scene images directly (`web/src/lib/traces.ts`), so a freshly recorded trace shows up on the next build with no export step. The first scene's finished state is rendered into the HTML; one short script (`web/src/lib/player.ts`) drives playback, and CSS draws the regions, boxes and comparison. `web/dist/` is static and works from any file server, with no network access.
 
-- It opens on the finished Original run. Switch scenes with the selector or the keys 1–5.
-- Scrub the timeline, step with the arrow keys, or press Replay search (Space) to watch the search play.
+- It opens on the finished Original run. Switch scenes with the selector or the keys 1–6.
+- Scrub the timeline, step with the arrow keys, or press Replay search (Space) to watch the search play at a fixed step tempo (not real-time API pacing; each run's actual wall time is shown in the rail and summary table).
 - The stage dims everything outside the active region. Candidate boxes are pink, rejected ones are dashed, and Show answer draws the exact ground-truth box.
 - After verification, drag the before/after divider or press and hold it to cover the target and see how far the presence score falls.
 - Search details shows the UCB1-inspired table, Choice/Noul expansion scores and coordinates for each step.
